@@ -13,7 +13,11 @@ service cloud.firestore {
     }
 
     // הזמנים, העיצוב וההודעות: כולם רואים, רק הגבאי משנה
-    match /board/{id} { allow read: if true; allow write: if owner(); }
+    match /board/{id} {
+      allow read: if true; allow write: if owner();
+      // עוזר גבאי: זמנים, חגים והודעות. לא העיצוב (rest, screens)
+      allow create, update: if helper() && id in ['events', 'groups', 'data'] && request.resource.data.keys().hasOnly(['j']) && request.resource.data.j is string;
+    }
     // הודעות של עוזרים
     match /help/{id} { allow read: if true; allow write: if owner() || helper(); }
     // קבצים שהועלו. אי אפשר לשנות קובץ קיים
@@ -24,7 +28,7 @@ service cloud.firestore {
     // מידע פרטי: רשימת המתפללים, הגדרות הדיוור, המפתחות והגיבויים
     match /priv/{id} { allow read, write: if owner(); }
     match /mail/{id} { allow read, write: if owner(); }
-    match /backup/{id} { allow read, write: if owner(); }
+    match /backup/{id} { allow read, write: if owner(); allow create: if helper(); }
 
     // סקריפט הדיוור קורא מסמך אחד, רק עם מפתח סודי ארוך. אין אפשרות לרשימה
     match /feed/{k} { allow get: if k.size() >= 40; allow create, update, delete: if owner(); }
