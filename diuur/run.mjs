@@ -43,11 +43,34 @@ const cx = {
 };
 vm.createContext(cx);
 vm.runInContext(fs.readFileSync(new URL('./kod.js', import.meta.url), 'utf8') + ';CFG.base=' + JSON.stringify(BASE) + ';globalThis.CFG_=CFG;globalThis.go={tick,test(){conf_();const b=next_();sendTo_([me_()],build_(b[0],b[1]))},sum(){conf_();sendTo_([me_()],sum_(today_()))}}', cx);
+// גיבוי שבועי מלא לתיבה של בית הכנסת. אותו מבנה כמו ״שמור קובץ גיבוי״, ולכן אפשר לטעון אותו בלוח
+const doc = p => { const r = call('fetch', { url: BASE + p }); if (r.code === 404) return null; if (r.code !== 200) throw new Error('הגיבוי נכשל: ' + r.code); return JSON.parse(r.text).fields; };
+function backup() {
+  vm.runInContext('conf_()', cx); const C = cx.CFG_, j = k => { const f = doc('board/' + k); return f ? JSON.parse(f.j.stringValue) : null; };
+  const v = C.bk?.v || { mailJobs: C.jobs, watch: C.watch, mailNote: C.note, mailKs: C.ks };
+  const settings = { ...j('rest'), ...j('data'), ...v, screens: j('screens'), events: j('events'), groups: j('groups'), yahr: [0, 1, 2, 3].flatMap(i => j('yahr' + i) || []) };
+  if (!settings.screens?.length || !settings.events || !settings.groups) throw new Error('הגיבוי נכשל: חסרים נתונים');
+  settings.mailJobs = (settings.mailJobs || []).filter(x => !x.now);
+  const media = {}; let size = 0, skip = 0;
+  for (const id of new Set(JSON.stringify(settings).match(/a:f[a-z0-9]{20}/g) || [])) {
+    const m = doc('files/' + id.slice(2)); if (!m) { skip++; continue; } const n = +m.s.integerValue; if (size + n > 12e6) { skip++; continue; } size += n;
+    const L = []; for (let i = 0; i < +m.n.integerValue; i++) L.push(Buffer.from(doc('files/' + id.slice(2) + '/c/' + i).b.bytesValue, 'base64'));
+    media[id] = 'data:' + m.t.stringValue + ';base64,' + Buffer.concat(L).toString('base64');
+  }
+  const people = C.bk?.p || (C.people || []).map(m => ({ n: '', m })), p = pt(Clock.now()), d = `${p.year}-${p2(p.month)}-${p2(p.day)}`;
+  call('mail', { to: USER, from: { name: C.shul, address: USER }, subject: `גיבוי הלוח, ${+p.day}.${+p.month}.${p.year}`,
+    text: `מצורף גיבוי מלא של הלוח: ${settings.events.length} שורות זמנים, ${settings.groups.length} לוחות חגים, ${(settings.notes || []).length} הודעות, ${Object.keys(media).length} תמונות וקבצים ו-${people.length} מתפללים.${skip ? `\n${skip} קבצים לא נכנסו, כי הם גדולים מדי או כבר נמחקו.` : ''}\n\nלשחזור: בלוח, הגדרות, גיבויים, לשחזר מקובץ.\nיש בקובץ כתובות של מתפללים, לכן לא מעבירים אותו לאחרים.`,
+    attachments: [{ filename: `luach-backup-${d}.json`, content: JSON.stringify({ settings, media, people }), contentType: 'application/json' }] }); sent++;
+}
+cx.go.backup = backup;
+// פעם בשבוע, ביום חול ובשעות היום
+const weekly = () => { const [a, holy, eve] = vm.runInContext('conf_();(()=>{const a=today_();return[a,C.info(a,CFG.il).holy,C.info(a+1,CFG.il).holy]})()', cx), h = +pt(Clock.now()).hour; if (holy || h < 9 || h > 21 || eve && h > 12 || a - (+P.bak || 0) < 7) return; backup(); P.bak = String(a); keep(); };
+
 let bad = 0;
 try {
   if (!P.since) { P.since = String(Clock.now()); keep(); }
   const e0 = P.err; cx.go[MODE](); if (P.err !== e0) { bad = 1; console.log('הייתה תקלה. הפרטים נשלחו במייל לבית הכנסת.'); }
-  if (MODE !== 'tick') vm.runInContext('ping_()', cx);
+  if (MODE === 'tick') weekly(); else vm.runInContext('ping_()', cx);
 } catch (e) { bad = 1; const t = String(e.message || e); console.log(/535|534|Invalid login|Username and Password/i.test(t) ? 'Gmail דחה את הכניסה. בודקים את GMAIL_APP_PASSWORD.' : 'תקלה: ' + t.replace(/\S+@\S+/g, '***').replaceAll(KEY, '***').slice(0, 160)); }
 console.log('נשלחו ' + sent + ' מיילים');
 // בריצה אוטומטית: הודעת כישלון אחת ביום, ולא כל 10 דקות
