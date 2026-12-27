@@ -32,6 +32,8 @@ service cloud.firestore {
 
     // סקריפט הדיוור קורא מסמך אחד, רק עם מפתח סודי ארוך. אין אפשרות לרשימה
     match /feed/{k} { allow get: if k.size() >= 40; allow create, update, delete: if owner(); }
+    // מה כבר נשלח, כדי שאף אחד לא יקבל מייל פעמיים. רק עם מפתח הדיוור
+    match /mstate/{k} { allow get: if k.size() >= 40; allow create, update: if k == get(/databases/$(db)/documents/priv/keys).data.mail && request.resource.data.keys().hasOnly(['j']); }
     // סימן חיים מהמסך ומסקריפט הדיוור: רק עם מפתח נכון, ורק מספר אחד
     match /beat/{k} {
       allow get: if k.size() >= 32;
