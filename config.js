@@ -1,0 +1,1 @@
+self.FB={"apiKey":"AIzaSyB3zV9azrsBnpB_n253kKqxjtPC4fmbuu4","authDomain":"ohel-yitzchak.firebaseapp.com","projectId":"ohel-yitzchak","messagingSenderId":"375590579073","appId":"1:375590579073:web:0ac31a25ab09484316d680"};

@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function owner() {
+      return signed() && exists(/databases/$(db)/documents/roles/owner)
+        && get(/databases/$(db)/documents/roles/owner).data.uid == request.auth.uid;
+    }
+    function helper() {
+      return signed() && request.auth.token.email_verified == true
+        && exists(/databases/$(db)/documents/roles/helpers)
+        && request.auth.token.email.lower() in get(/databases/$(db)/documents/roles/helpers).data.l;
+    }
+
+    // הזמנים, העיצוב וההודעות: כולם רואים, רק הגבאי משנה
+    match /board/{id} { allow read: if true; allow write: if owner(); }
+    // הודעות של עוזרים
+    match /help/{id} { allow read: if true; allow write: if owner() || helper(); }
+    // קבצים שהועלו. אי אפשר לשנות קובץ קיים
+    match /files/{id} {
+      allow get: if true; allow create, delete: if owner() || helper();
+      match /c/{n} { allow get: if true; allow create, delete: if owner() || helper(); }
+    }
+    // מידע פרטי: רשימת המתפללים, הגדרות הדיוור, המפתחות והגיבויים
+    match /priv/{id} { allow read, write: if owner(); }
+    match /mail/{id} { allow read, write: if owner(); }
+    match /backup/{id} { allow read, write: if owner(); }
+
+    // סקריפט הדיוור קורא מסמך אחד, רק עם מפתח סודי ארוך. אין אפשרות לרשימה
+    match /feed/{k} { allow get: if k.size() >= 40; allow create, update, delete: if owner(); }
+    // סימן חיים מהמסך ומסקריפט הדיוור: רק עם מפתח נכון, ורק מספר אחד
+    match /beat/{k} {
+      allow get: if k.size() >= 32;
+      allow create, update: if k in get(/databases/$(db)/documents/priv/keys).data.values()
+        && request.resource.data.keys().hasOnly(['t']) && request.resource.data.t is int;
+    }
+
+    // הראשון שנכנס נקבע כגבאי, פעם אחת. אחר כך המסמך נעול
+    match /roles/owner { allow get: if signed(); allow create: if signed() && request.resource.data.uid == request.auth.uid && request.resource.data.keys().hasOnly(['uid']); }
+    match /roles/helpers { allow read, write: if owner(); }
+    match /roles/{me} { allow get: if helper(); }
+  }
+}
