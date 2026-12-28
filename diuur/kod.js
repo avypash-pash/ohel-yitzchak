@@ -244,11 +244,21 @@ function watch_(){
   if(age>27e5&&!down){const h=fmt_(now,'HH:mm');if(h<w.from||h>w.to)return;P.setProperty('down',String(b));MailApp.sendEmail(me_(),'המסך בבית הכנסת לא מגיב',CFG.shul+'\n\nהסימן האחרון מהמסך הגיע ב-'+T+'.\nכדאי לבדוק: האם המחשב והמסך דולקים, האם יש אינטרנט, והאם הלוח פתוח בדפדפן.\nכשהמסך יחזור לפעול יישלח אליך עוד מייל.')}
   else if(down&&age<15e5){const h=fmt_(now,'HH:mm');if(h<w.from||h>w.to)return;P.deleteProperty('down');MailApp.sendEmail(me_(),'המסך בבית הכנסת חזר לפעול',CFG.shul+'\n\nהמסך שוב מחובר. הסימן האחרון: '+T+'.')}
 }
+/* מי נגע במסך: מייל אחד על כל מה שנרשם מאז הפעם הקודמת. לא בשבת ובחג, ורק בשעות שנקבעו */
+function tam_(){
+  const w=CFG.watch;if(!w||w.tam===false||!CFG.evt)return;const a=today_(),now=Date.now();if(C.info(a,CFG.il).holy||C.info(a+1,CFG.il).holy&&now>at_(a,'13:00'))return;
+  const h=fmt_(now,'HH:mm');if(h<w.from||h>w.to)return;
+  const r=UrlFetchApp.fetch(CFG.evt+'?pageSize=60&orderBy=t%20desc',{muteHttpExceptions:true});if(r.getResponseCode()!==200)return;
+  const P=PropertiesService.getScriptProperties(),last=+(P.getProperty('evt')||0),N={close:'סגרו את הלוח במחשב של המסך (Alt+F4). הוא נפתח שוב לבד',stay:'סגרו את הלוח והשאירו אותו סגור, עם קוד היציאה',key:'לחצו F11 במסך',bad:'ניסו להיכנס להגדרות עם קוד שגוי','in':'נכנסו להגדרות מהמסך עם קוד נכון'};
+  const L=(JSON.parse(r.getContentText()).documents||[]).map(d=>({c:Date.parse(d.createTime)||+d.fields.t.integerValue,t:+d.fields.t.integerValue,w:d.fields.w.stringValue})).filter(e=>e.c>last&&e.c>now-2592e5&&N[e.w]).sort((x,y)=>x.c-y.c);
+  if(!L.length)return;P.setProperty('evt',String(L[L.length-1].c));
+  MailApp.sendEmail(me_(),'מישהו נגע במסך של בית הכנסת',CFG.shul+'\n\n'+L.map(e=>fmt_(e.t,'d.M')+' בשעה '+fmt_(e.t,'H:mm')+': '+N[e.w]+'.').join('\n')+'\n\nהרשימה המלאה נמצאת בהגדרות הלוח, ב״התראה על תקלה״.');
+}
 /* רץ כל 10 דקות. שולח את מה שהגיע זמנו בשלוש השעות האחרונות */
 function tick(){
   if(!link_())return;
   try{conf_()}catch(e){return fail_('conf',e)}
-  ping_();try{watch_()}catch(e){fail_('watch',e)}
+  ping_();try{watch_()}catch(e){fail_('watch',e)}try{tam_()}catch(e){fail_('tam',e)}
   const a=today_(),now=Date.now(),since=+(PropertiesService.getScriptProperties().getProperty('since')||0);
   now_(a,now);SH.jobsOn(a,CFG.jobs,CFG.il).forEach(q=>{const due=at_(a,q.t);if(now<due||now>due+108e5||due<since||due<(+q.j.t||0))return;
     try{if(q.j.what==='sum'){const P=PropertiesService.getScriptProperties(),k=a+'|sum';if(P.getProperty('sum')===k)return;sendTo_([me_()],sum_(a));P.setProperty('sum',k);return}const m=jobMail_(q.j,a);if(!m)return;sendAll_(q.j.what==='text'?a+'|'+q.j.id:a+'|times',m)}catch(e){fail_(q.j.id,e)}})
