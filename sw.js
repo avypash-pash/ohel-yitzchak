@@ -1,9 +1,9 @@
 /* שומר את הלוח לעבודה בלי אינטרנט, ומגיש את הקבצים שהועלו (/f/…) מתוך מסד הנתונים */
 importScripts('/config.js');
-const V = 'v-1798491750', FILES = 'files-1';
+const V = 'v-1798492729', FILES = 'files-1';
 const SHELL = ['/', '/1/', '/2/', '/3/', '/config.js', '/4/', '/m.js', '/board.js', '/art.js'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(V).then(c => Promise.allSettled(SHELL.map(u => c.add(u))))); });
-self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== V && k !== FILES && k !== 'a-1') await caches.delete(k); await clients.claim(); })()));
+self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== V && k !== FILES && k !== 'a-1' && k !== 'cfg-1') await caches.delete(k); await clients.claim(); })()));
 const API = () => `https://firestore.googleapis.com/v1/projects/${self.FB.projectId}/databases/(default)/documents/files/`;
 const un64 = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/')), z = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) z[i] = b.charCodeAt(i); return z; };
 const busy = {};
@@ -31,3 +31,27 @@ self.addEventListener('fetch', e => {
   const k = u.pathname.replace(/index\.html$/, '');
   e.respondWith((async () => { const c = await caches.open(V); try { const r = await fetch(e.request, { cache: 'no-cache', signal: AbortSignal.timeout(8000) }); if (r.ok) c.put(k, r.clone()); return r; } catch { return await c.match(k) || Response.error(); } })());
 });
+
+/* התראה: ההודעה עצמה ריקה, והטלפון קורא מהרישום מה קרה */
+const EVN = { close: 'סגרו את הלוח במסך', stay: 'סגרו את הלוח והשאירו אותו סגור', key: 'לחצו F11 במסך', bad: 'ניסו להיכנס להגדרות עם קוד שגוי', in: 'נכנסו להגדרות מהמסך, עם קוד נכון' };
+const jget = async u => { const r = await fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(8000) }); if (!r.ok) throw 0; return r.json(); };
+const hm = t => new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', hour: 'numeric', minute: '2-digit' }).format(t), dm = t => new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric' }).format(t);
+const whn = t => 'בשעה ' + hm(t) + (dm(t) === dm(Date.now()) ? '' : ', ' + dm(t));
+let line = Promise.resolve();
+const onPush = async () => {
+  let ttl = 'מישהו נגע במסך של בית הכנסת', body = 'פותחים כדי לראות מה קרה', tag = 'masach';
+  try {
+    const c = await caches.open('cfg-1'), cfg = await (await c.match('/push-cfg')).json(), last = +await (await c.match('/push-seen'))?.text() || 0;
+    const L = ((await jget(cfg.evt + '?pageSize=10&orderBy=t%20desc')).documents || []).map(d => ({ t: +d.fields.t.integerValue, w: d.fields.w.stringValue })).filter(e => EVN[e.w]), nw = L.filter(e => e.t > last);
+    if (nw.length) { await c.put('/push-seen', new Response(String(nw[0].t))); ttl = EVN[nw[0].w]; body = nw.length === 1 ? 'אוהל יצחק, ' + whn(nw[0].t) : nw.slice(0, 5).map(e => EVN[e.w] + ', ' + whn(e.t)).join('\n'); tag += nw[0].t; }
+    else {
+      const o = JSON.parse((await jget(cfg.cmd)).fields.j.stringValue);
+      if (o.do === 'ping' && Math.abs(Date.now() - o.t) < 3e5) { ttl = 'התראת ניסיון: הכול עובד'; body = 'כך תיראה ההתראה כשמישהו ייגע במסך'; }
+      else if (L[0]) { ttl = EVN[L[0].w]; body = 'אוהל יצחק, ' + whn(L[0].t); tag += L[0].t; }
+    }
+  } catch { }
+  await self.registration.showNotification(ttl, { body, tag, renotify: true, requireInteraction: true, dir: 'rtl', lang: 'he', icon: '/icon-192.png', vibrate: [300, 120, 300, 120, 300] });
+  for (const w of await clients.matchAll({ type: 'window' })) w.postMessage({ push: ttl });
+};
+self.addEventListener('push', e => e.waitUntil(line = line.then(onPush, onPush)));
+self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil((async () => { const L = await clients.matchAll({ type: 'window' }), w = L.find(c => ['/', '/2/'].includes(new URL(c.url).pathname)); if (w) try { return await w.focus(); } catch { } return clients.openWindow('/'); })()); });

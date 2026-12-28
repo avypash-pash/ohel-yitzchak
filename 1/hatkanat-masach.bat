@@ -92,7 +92,7 @@ function Test-Code($c) {
 }
 # חלון קטן אחרי סגירה. מחזיר: open, stay או down (המחשב נכבה)
 function Ask-User {
-  $script:answer = 'open'; $script:left = 15
+  $script:answer = 'open'; $script:left = 15; $script:told = 0
   $f = New-Object System.Windows.Forms.Form
   $f.Text = 'לוח בית הכנסת'; $f.RightToLeft = 'Yes'; $f.RightToLeftLayout = $true; $f.TopMost = $true; $f.StartPosition = 'CenterScreen'
   $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.ClientSize = New-Object System.Drawing.Size(520, 250)
@@ -105,7 +105,7 @@ function Ask-User {
   $tick = { $l.Text = 'הלוח נסגר. הוא ייפתח שוב בעוד ' + $script:left + ' שניות.' }
   & $tick
   $t = New-Object System.Windows.Forms.Timer; $t.Interval = 1000
-  $t.Add_Tick({ $script:left--; if ($script:left -le 0) { $f.Close() } else { & $tick } })
+  $t.Add_Tick({ $script:told++; if ($script:told -eq 4) { Note 'close'; Send-Notes; Relay -Now }; $script:left--; if ($script:left -le 0) { $f.Close() } else { & $tick } })
   $o.Add_Click({ $script:answer = 'open'; $f.Close() })
   $x.Add_TextChanged({ $script:left = 30 })
   $s.Add_Click({ if (Test-Code $x.Text) { $script:answer = 'stay'; $f.Close() } else { $l.Text = 'הקוד לא נכון.'; $x.SelectAll(); [void]$x.Focus(); $script:left = 20 } })
@@ -116,18 +116,92 @@ function Ask-User {
   [void]$f.ShowDialog(); $t.Stop(); $f.Dispose()
   $script:answer
 }
-# הגבאי יכול לבקש מרחוק להפעיל את הלוח מחדש. בודקים פעם ב-45 שניות
-$script:cmd = $null; $script:next = [DateTime]::MinValue
-function Test-Restart {
-  if ([DateTime]::UtcNow -lt $script:next) { return $false }
-  $script:next = [DateTime]::UtcNow.AddSeconds(45)
-  try { $c = (Invoke-RestMethod -TimeoutSec 15 -Uri 'https://firestore.googleapis.com/v1/projects/ohel-yitzchak/databases/(default)/documents/board/cmd').fields.j.stringValue | ConvertFrom-Json }
-  catch { if ($null -eq $script:cmd -and [int]$_.Exception.Response.StatusCode -eq 404) { $script:cmd = 0 }; return $false }
+$base = 'https://firestore.googleapis.com/v1/projects/ohel-yitzchak/databases/(default)/documents/'
+function Get-Doc($path) { (Invoke-RestMethod -TimeoutSec 15 -Uri ($base + $path)).fields.j.stringValue | ConvertFrom-Json }
+function Now-Ms { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+
+# בקשות מהגבאי: restart, update או ping. בודקים כל 20 שניות
+$script:cmd = $null; $script:nextCmd = [DateTime]::MinValue; $script:hash = ''
+function Read-Command {
+  if ([DateTime]::UtcNow -lt $script:nextCmd) { return '' }
+  $script:nextCmd = [DateTime]::UtcNow.AddSeconds(20)
+  try { $c = Get-Doc 'board/cmd' }
+  catch { if ($null -eq $script:cmd -and [int]$_.Exception.Response.StatusCode -eq 404) { $script:cmd = 0 }; return '' }
   $t = [long]$c.t
-  if ($null -eq $script:cmd) { $script:cmd = $t; return $false }
-  if ($t -le $script:cmd) { return $false }
-  $script:cmd = $t
-  return ($c.do -eq 'restart')
+  if ($null -eq $script:cmd) { $script:cmd = $t; return '' }
+  if ($t -le $script:cmd) { return '' }
+  $script:cmd = $t; $script:hash = "$($c.h)"
+  return "$($c.do)"
+}
+
+# ---- התראות לטלפון של הגבאי, ישירות מהמחשב הזה ----
+function From-B64($t) { $t = $t.Replace('-', '+').Replace('_', '/'); while ($t.Length % 4) { $t += '=' }; , [Convert]::FromBase64String($t) }
+function To-B64($b) { [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
+$script:push = $null; $script:pushAt = [DateTime]::MinValue
+function Get-Push {
+  if (-not $cfg.key) { return $null }
+  if (([DateTime]::UtcNow - $script:pushAt).TotalSeconds -gt 45) { try { $script:push = Get-Doc ('feed/push' + $cfg.key + 'push'); $script:pushAt = [DateTime]::UtcNow } catch { } }
+  $script:push
+}
+function Sign-Token($k, $aud) {
+  $u = [Text.Encoding]::UTF8
+  $h = To-B64 $u.GetBytes('{"typ":"JWT","alg":"ES256"}')
+  $p = To-B64 $u.GetBytes('{"aud":"' + $aud + '","exp":' + [long]((Now-Ms) / 1000 + 40000) + ',"sub":"https://oel.cip-pc.com"}')
+  $data = $u.GetBytes("$h.$p"); $x = From-B64 $k.x; $y = From-B64 $k.y; $d = From-B64 $k.d
+  try {
+    $q = New-Object System.Security.Cryptography.ECPoint; $q.X = $x; $q.Y = $y
+    $e = New-Object System.Security.Cryptography.ECParameters; $e.Curve = [System.Security.Cryptography.ECCurve]::CreateFromFriendlyName('nistP256'); $e.Q = $q; $e.D = $d
+    $sig = [System.Security.Cryptography.ECDsa]::Create($e).SignData($data, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+  } catch {
+    $blob = [byte[]](0x45, 0x43, 0x53, 0x32, 32, 0, 0, 0) + $x + $y + $d
+    $c = New-Object System.Security.Cryptography.ECDsaCng([System.Security.Cryptography.CngKey]::Import([byte[]]$blob, [System.Security.Cryptography.CngKeyBlobFormat]::EccPrivateBlob))
+    $c.HashAlgorithm = [System.Security.Cryptography.CngAlgorithm]::Sha256; $sig = $c.SignData($data)
+  }
+  "$h.$p." + (To-B64 $sig)
+}
+# בשבת ובחג לא שולחים. מה שקרה בהם נשלח במוצאי שבת
+function Test-Quiet($c) { $n = Now-Ms; foreach ($w in $c.quiet) { if ($n -ge [long]$w[0] -and $n -lt [long]$w[1]) { return $true } }; $false }
+function Send-Push {
+  $c = Get-Push; if (-not $c -or -not $c.subs) { return $true }
+  if (Test-Quiet $c) { return $false }
+  $ok = $true; $pub = To-B64 ([byte[]](, 4 + (From-B64 $c.k.x) + (From-B64 $c.k.y)))
+  foreach ($to in $c.subs) {
+    try {
+      $uri = [Uri]$to
+      $q = [Net.HttpWebRequest]::Create($uri); $q.Method = 'POST'; $q.ContentLength = 0; $q.Timeout = 15000
+      $q.Headers.Add('TTL', '86400'); $q.Headers.Add('Urgency', 'high')
+      $q.Headers.Add('Authorization', 'vapid t=' + (Sign-Token $c.k $uri.GetLeftPart([UriPartial]::Authority)) + ', k=' + $pub)
+      $q.GetResponse().Close()
+    } catch { if (-not ($_.Exception.Response -or $_.Exception.InnerException.Response)) { $ok = $false } }
+  }
+  $ok
+}
+# כל 10 שניות: האם נרשם משהו חדש (סגירה, F11, קוד שגוי). אם כן, התראה מיד
+$script:seen = $null; $script:nextEvt = [DateTime]::MinValue; $script:owe = $false
+function Relay([switch]$Now) {
+  if (-not $cfg.key) { return }
+  if (-not $Now -and [DateTime]::UtcNow -lt $script:nextEvt) { return }
+  $script:nextEvt = [DateTime]::UtcNow.AddSeconds(10)
+  try {
+    $l = @((Invoke-RestMethod -TimeoutSec 15 -Uri ($base + 'evt/' + $cfg.key + '/l?pageSize=8&orderBy=t%20desc')).documents | Where-Object { $_ } | ForEach-Object { $_.name })
+    if ($null -eq $script:seen) { $script:seen = $l }
+    elseif ($l | Where-Object { $script:seen -notcontains $_ }) { $script:owe = $true; $script:seen = @($l) + @($script:seen | Select-Object -First 40) }
+  } catch { }
+  if ($script:owe -and (Send-Push)) { $script:owe = $false }
+}
+# עדכון של הקובץ הזה מרחוק: רק כשהגבאי ביקש, ורק אם הקובץ באתר זהה בדיוק למה שהוא אישר
+function Update-Self {
+  try {
+    $w = New-Object Net.WebClient; $b = $w.DownloadData('https://oel.cip-pc.com/1/shomer.txt?' + (Now-Ms))
+    $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-', '').ToLower()
+    if (-not $script:hash -or $h -ne $script:hash) { return $false }
+    [IO.File]::WriteAllBytes((Join-Path $dir 'shomer.ps1'), [byte[]](0xEF, 0xBB, 0xBF) + $b)
+    return $true
+  } catch { return $false }
+}
+function Start-Again {
+  $mutex.ReleaseMutex(); $mutex.Dispose()
+  Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $dir 'shomer.ps1') + '"')
 }
 if ($Test) { return }
 
@@ -145,15 +219,21 @@ while ($true) {
   while (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue) {
     Start-Sleep -Seconds 2
     if ($queue.Count) { Send-Notes }
-    if (Test-Restart) { $remote = $true; Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    Relay
+    switch (Read-Command) {
+      'restart' { $remote = $true; Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+      'ping' { $script:pushAt = [DateTime]::MinValue; [void](Send-Push) }
+      'update' { if (Update-Self) { Start-Again; exit } }
+    }
   }
   if ($remote) { Start-Sleep -Seconds 2; continue }
+  $null = Relay
   $a = Ask-User
   if ($a -eq 'down') { return }
   if ($a -eq 'stay') {
-    [void](New-Item -ItemType File -Force -Path $hold); Note 'stay'; Send-Notes
-    while (Test-Path -LiteralPath $hold) { Start-Sleep -Seconds 1; if (Test-Restart) { Remove-Item -LiteralPath $hold -Force -ErrorAction SilentlyContinue } }
-  } else { Note 'close' }
+    [void](New-Item -ItemType File -Force -Path $hold); Note 'stay'; Send-Notes; Relay -Now
+    while (Test-Path -LiteralPath $hold) { Start-Sleep -Seconds 1; Relay; if ((Read-Command) -eq 'restart') { Remove-Item -LiteralPath $hold -Force -ErrorAction SilentlyContinue } }
+  } elseif ($script:told -lt 4) { Note 'close'; Send-Notes; Relay -Now }
 }
 '@
 try {
