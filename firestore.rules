@@ -2,14 +2,26 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
     function signed() { return request.auth != null; }
-    function owner() {
+    function keys() { return get(/databases/$(db)/documents/priv/keys).data; }
+    // המפתח שאיתו המכשיר הזה נכנס, מתוך הקישור
+    function mine() { return get(/databases/$(db)/documents/sess/$(request.auth.uid)).data.k; }
+    function entered() { return signed() && exists(/databases/$(db)/documents/sess/$(request.auth.uid)); }
+    function main() {
       return signed() && exists(/databases/$(db)/documents/roles/owner)
         && get(/databases/$(db)/documents/roles/owner).data.uid == request.auth.uid;
     }
-    function helper() {
-      return signed() && request.auth.token.email_verified == true
-        && exists(/databases/$(db)/documents/roles/helpers)
-        && request.auth.token.email.lower() in get(/databases/$(db)/documents/roles/helpers).data.l;
+    // גבאי: המנהל הראשי, או מי שנכנס בקישור הגבאי
+    function owner() { return main() || (entered() && mine() == keys().get('gabbai', '')); }
+    // עוזר: מי שנכנס בקישור העוזר
+    function helper() { return entered() && mine() == keys().get('helper', ''); }
+
+    // כניסה בקישור: נרשמת רק עם מפתח נכון, ואף אחד לא יכול לקרוא כניסה של אחר
+    match /sess/{u} {
+      allow create, update: if signed() && request.auth.uid == u && request.resource.data.keys().hasOnly(['k'])
+        && request.resource.data.k is string && request.resource.data.k.size() >= 40
+        && (request.resource.data.k == keys().get('gabbai', '') || request.resource.data.k == keys().get('helper', ''));
+      allow get: if signed() && request.auth.uid == u && (owner() || helper());
+      allow delete: if signed() && request.auth.uid == u;
     }
 
     // הזמנים, העיצוב וההודעות: כולם רואים, רק הגבאי משנה
@@ -33,17 +45,15 @@ service cloud.firestore {
     // סקריפט הדיוור קורא מסמך אחד, רק עם מפתח סודי ארוך. אין אפשרות לרשימה
     match /feed/{k} { allow get: if k.size() >= 40; allow create, update, delete: if owner(); }
     // מה כבר נשלח, כדי שאף אחד לא יקבל מייל פעמיים. רק עם מפתח הדיוור
-    match /mstate/{k} { allow get: if k.size() >= 40; allow create, update: if k == get(/databases/$(db)/documents/priv/keys).data.mail && request.resource.data.keys().hasOnly(['j']); }
+    match /mstate/{k} { allow get: if k.size() >= 40; allow create, update: if k == keys().mail && request.resource.data.keys().hasOnly(['j']); }
     // סימן חיים מהמסך ומסקריפט הדיוור: רק עם מפתח נכון, ורק מספר אחד
     match /beat/{k} {
       allow get: if k.size() >= 32;
-      allow create, update: if k in get(/databases/$(db)/documents/priv/keys).data.values()
+      allow create, update: if k in [keys().screen, keys().mail]
         && request.resource.data.keys().hasOnly(['t']) && request.resource.data.t is int;
     }
 
     // הראשון שנכנס נקבע כגבאי, פעם אחת. אחר כך המסמך נעול
     match /roles/owner { allow get: if signed(); allow create: if signed() && request.resource.data.uid == request.auth.uid && request.resource.data.keys().hasOnly(['uid']); }
-    match /roles/helpers { allow read, write: if owner(); }
-    match /roles/{me} { allow get: if helper(); }
   }
 }
