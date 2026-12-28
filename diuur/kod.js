@@ -162,13 +162,15 @@ const pr_=g=>g.once?2:g.when==='fast'?0:1;
 /* האם תפילה קבועה של ימות החול חלה ביום הזה */
 const evDay=(e,a,il)=>{const i=C.info(a,il),d=e.days||'';if(i.yt&&i.w!==6)return d.includes('yt');if(d.includes('erev')&&C.info(a+1,il).yt||d.includes('chm')&&i.chm||d.includes('rc')&&i.rc||d.includes('fast')&&i.fast)return true;return d.replace(/[a-z]+/g,'').includes(DF[i.w])};
 const same=n=>nq(n).replace(/^ערבית/,'מעריב');
+/* סדר ידני: לשורה יש o. שורה בלי o נכנסת לפי השעה */
+const dsp=L=>{if(!L.some(x=>x.o!=null))return L;const A=L.filter(x=>x.o!=null).sort((a,b)=>a.o-b.o);for(const x of L.filter(x=>x.o==null)){let i=A.findIndex(y=>y.t>x.t);A.splice(i<0?A.length:i,0,x)}return A};
 /* שורות הקבוצה: [{head}] או [{n,t}] */
 const groupRows=(p,o,K)=>{const{g}=p,base=g.place==='day'?Math.max(p.s,Math.min(o.a,p.e)):p.s,nm=k=>K.names?.[k]||Z[k],S=[{r:[]}];
  const fri=g.mix&&C.dow(base)===5;
- for(const v of g.events){if(fri&&/^מעריב/.test(same(v.name)))continue;if(v.kind==='head'&&!v.dis){S.push({head:v.name,r:[]});continue}if(!okRow(v))continue;const d=v.day==null?1:+v.day,a=d<1?p.s-1+d:base-1+d;S.at(-1).r.push({n:v.name,t:evT(v,a,K.zm,K.at)})}
+ for(const v of g.events){if(fri&&/^מעריב/.test(same(v.name)))continue;if(v.kind==='head'&&!v.dis){S.push({head:v.name,r:[]});continue}if(!okRow(v))continue;const d=v.day==null?1:+v.day,a=d<1?p.s-1+d:base-1+d;S.at(-1).r.push({n:v.name,t:evT(v,a,K.zm,K.at),o:v.o})}
  if(g.mix&&g.place==='day'){const h=new Set(g.events.filter(okRow).map(v=>same(v.name)));for(const v of K.events||[])if(v.board==='day'&&!v.dis&&!h.has(same(v.name))&&evDay(v,base,o.il))S[0].r.push({n:v.name,t:evT(v,base,K.zm,K.at)})}
  if(g.auto){let s=p.s,e=p.e;while(C.info(s-1,o.il).holy)s--;while(C.info(e+1,o.il).holy)e++;const f=S.find(x=>x.r.length)||S[0];f.r.push({n:nm('candle'),t:K.zm(s-1).candle});S.at(-1).r.push({n:C.dow(e)===6?nm('motz'):isW('yk',e,o.il)?'צאת הצום':'צאת החג',t:rz('motz',K.zm(e).motz)})}
- return S.flatMap(x=>[...(x.head&&x.r.length?[{head:x.head}]:[]),...x.r.sort((a,b)=>a.t-b.t)])};
+ return S.flatMap(x=>[...(x.head&&x.r.length?[{head:x.head}]:[]),...dsp(x.r.sort((a,b)=>a.t-b.t))])};
 /* K: {il, names, zm, at, hm, events, notes, shul, ks} */
 const mail=(s,e,K)=>{const O={mail:true,a:s-1,s,e,il:K.il,cal:K.cal,sel:(q=>{const g=(K.groups||[]).find(g=>g.id===q);if(!g)return q==='none'?q:'auto';if(!filled(g))return'auto';if(g.when){const f=g.place==='shabbat'?s:s-1,t=g.place==='shabbat'?e:s+6;let ok=false;for(let a=f;a<=t;a++)ok=ok||isW(g.when,a,K.il);if(!ok)return'auto'}return q})(K.sel)},G=pick(K.groups||[],'shabbat',O),gsec=(p,t)=>{const o=[[t,[]]];for(const q of groupRows(p,{...O,a:p.s},K))q.head?o.push([q.head,[]]):o.at(-1)[1].push([q.n,K.hm(q.t)]);return o.filter(x=>x[1].length)};const I=C.info(s,K.il),yt=I.yt,nm=k=>K.names?.[k]||Z[k],p=C.parasha(s,K.il),h=C.a2h(s),title=G&&(yt||!G.g.when)?G.g.name:yt?(I.names[0]||'חג'):p&&C.dow(s)===6?'שבת פרשת '+p:'שבת '+(I.names[0]||'');
  const T=v=>evT(v,v.board==='shabbat'&&v.ref==='fri'?s-1:v.board==='shabbat'?e:e+1,K.zm,K.at);
@@ -179,7 +181,7 @@ const mail=(s,e,K)=>{const O={mail:true,a:s-1,s,e,il:K.il,cal:K.cal,sel:(q=>{con
  const text=[K.shul,'זמני '+title+', '+date,'',...nt,...(nt.length?['']:[]),...sec.flatMap(([t,r])=>[t+':',...r.map(([n,v])=>n+' - '+v),''])].join('\n').trim();
  const html=`<div dir="rtl" style="max-width:520px;margin:auto;font-family:Arial,sans-serif;color:#2a0508;border:3px solid #c9a227"><div style="background:#4a1216;color:#f8e05f;text-align:center;padding:16px"><div style="font-size:24px;font-weight:bold">${x(K.shul)}</div><div style="font-size:18px;color:#ffffca">${x(title)}<br>${x(date)}</div></div><div style="padding:14px 20px">${nt.map(n=>`<p style="font-size:17px;font-weight:bold;text-align:center">${x(n)}</p>`).join('')}${sec.map(([t,r])=>`<h3 style="color:#7a1530;margin:16px 0 6px">${x(t)}</h3><table dir="rtl" width="100%" style="border-collapse:collapse;font-size:17px">${r.map(([n,v])=>`<tr><td style="padding:6px 0;border-bottom:1px solid #eadfca;text-align:right">${x(n)}</td><td style="padding:6px 0;border-bottom:1px solid #eadfca;text-align:left;font-weight:bold">${v}</td></tr>`).join('')}</table>`).join('')}<p style="font-size:13px;color:#777;margin-top:18px">להסרה מהרשימה השיבו למייל זה.</p></div></div>`;
  return{subject:'זמני התפילות: '+title+' | '+K.shul,text:text+'\n\nלהסרה מהרשימה השיבו למייל זה.',html}};
-return{fastNm,gname,WH,isW,win,runOf,pick,groupRows,filled,okRow,DF,Z,UP,rz,evT,forBlock,MM,nq,parseRows,daysLabel,nextBlock,sendDay,jobsOn,freeMail,mail}})();
+return{dsp,fastNm,gname,WH,isW,win,runOf,pick,groupRows,filled,okRow,DF,Z,UP,rz,evT,forBlock,MM,nq,parseRows,daysLabel,nextBlock,sendDay,jobsOn,freeMail,mail}})();
 /* ===== שליחה ===== */
 const LIST='מתפללים';
 function fmt_(ms,f){return Utilities.formatDate(new Date(ms),CFG.tz,f)}
