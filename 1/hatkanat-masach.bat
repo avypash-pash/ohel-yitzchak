@@ -105,6 +105,19 @@ function Ask-User {
   [void]$f.ShowDialog(); $t.Stop(); $f.Dispose()
   $script:answer
 }
+# הגבאי יכול לבקש מרחוק להפעיל את הלוח מחדש. בודקים פעם ב-45 שניות
+$script:cmd = $null; $script:next = [DateTime]::MinValue
+function Test-Restart {
+  if ([DateTime]::UtcNow -lt $script:next) { return $false }
+  $script:next = [DateTime]::UtcNow.AddSeconds(45)
+  try { $c = (Invoke-RestMethod -TimeoutSec 15 -Uri 'https://firestore.googleapis.com/v1/projects/ohel-yitzchak/databases/(default)/documents/board/cmd').fields.j.stringValue | ConvertFrom-Json }
+  catch { if ($null -eq $script:cmd -and [int]$_.Exception.Response.StatusCode -eq 404) { $script:cmd = 0 }; return $false }
+  $t = [long]$c.t
+  if ($null -eq $script:cmd) { $script:cmd = $t; return $false }
+  if ($t -le $script:cmd) { return $false }
+  $script:cmd = $t
+  return ($c.do -eq 'restart')
+}
 if ($Test) { return }
 
 while ($true) {
@@ -114,12 +127,18 @@ while ($true) {
     for ($i = 0; $i -lt 40 -and -not $p; $i++) { Start-Sleep -Milliseconds 750; $p = Get-Board }
     if (-not $p) { Start-Sleep -Seconds 20; continue }
   }
-  while (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 2; if ($queue.Count) { Send-Notes } }
+  $remote = $false
+  while (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue) {
+    Start-Sleep -Seconds 2
+    if ($queue.Count) { Send-Notes }
+    if (Test-Restart) { $remote = $true; Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+  }
+  if ($remote) { Start-Sleep -Seconds 2; continue }
   $a = Ask-User
   if ($a -eq 'down') { return }
   if ($a -eq 'stay') {
     [void](New-Item -ItemType File -Force -Path $hold); Note 'stay'; Send-Notes
-    while (Test-Path -LiteralPath $hold) { Start-Sleep -Seconds 1 }
+    while (Test-Path -LiteralPath $hold) { Start-Sleep -Seconds 1; if (Test-Restart) { Remove-Item -LiteralPath $hold -Force -ErrorAction SilentlyContinue } }
   } else { Note 'close' }
 }
 '@

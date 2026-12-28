@@ -181,7 +181,21 @@ const mail=(s,e,K)=>{const O={mail:true,a:s-1,s,e,il:K.il,cal:K.cal,sel:(q=>{con
  const text=[K.shul,'זמני '+title+', '+date,'',...nt,...(nt.length?['']:[]),...sec.flatMap(([t,r])=>[t+':',...r.map(([n,v])=>n+' - '+v),''])].join('\n').trim();
  const html=`<div dir="rtl" style="max-width:520px;margin:auto;font-family:Arial,sans-serif;color:#2a0508;border:3px solid #c9a227"><div style="background:#4a1216;color:#f8e05f;text-align:center;padding:16px"><div style="font-size:24px;font-weight:bold">${x(K.shul)}</div><div style="font-size:18px;color:#ffffca">${x(title)}<br>${x(date)}</div></div><div style="padding:14px 20px">${nt.map(n=>`<p style="font-size:17px;font-weight:bold;text-align:center">${x(n)}</p>`).join('')}${sec.map(([t,r])=>`<h3 style="color:#7a1530;margin:16px 0 6px">${x(t)}</h3><table dir="rtl" width="100%" style="border-collapse:collapse;font-size:17px">${r.map(([n,v])=>`<tr><td style="padding:6px 0;border-bottom:1px solid #eadfca;text-align:right">${x(n)}</td><td style="padding:6px 0;border-bottom:1px solid #eadfca;text-align:left;font-weight:bold">${v}</td></tr>`).join('')}</table>`).join('')}<p style="font-size:13px;color:#777;margin-top:18px">להסרה מהרשימה השיבו למייל זה.</p></div></div>`;
  return{subject:'זמני התפילות: '+title+' | '+K.shul,text:text+'\n\nלהסרה מהרשימה השיבו למייל זה.',html}};
-return{dsp,fastNm,gname,WH,isW,win,runOf,pick,groupRows,filled,okRow,DF,Z,UP,rz,evT,forBlock,MM,nq,parseRows,daysLabel,nextBlock,sendDay,jobsOn,freeMail,mail}})();
+/* החגים הקרובים: כל שורה, האם היא שעה שנכתבה ביד, ומה כדאי לבדוק בה */
+const hagNext=(a,G,K,n)=>{const o=[],md=t=>{const p=K.hm(t).split(':').map(Number);return p[0]*60+p[1]};
+ for(const g of G){if(!g.when||g.once||g.place===''||!filled(g))continue;let[s,e]=runOf(g.when,a,K.il);if(s<=a)[s,e]=runOf(g.when,e+1,K.il);if(!isW(g.when,s,K.il)||s-a>n)continue;const i=C.info(s,K.il);if(!(i.yt||i.fast||i.purim||i.shush||i.chan||i.chm))continue;
+  const cz=K.zm(s-1).candle,mz=rz('motz',K.zm(e).motz),R=[];let fx=0,tp=0;
+  for(const v of g.events){if(v.dis)continue;if(v.kind==='head'){R.push({head:v.name});continue}if(!okRow(v))continue;const d=v.day==null?1:+v.day,q=d<1?s-1+d:s-1+d,t=evT(v,q,K.zm,K.at),x={n:v.name,t:K.hm(t),m:md(t)};if(v.kind==='fix'){x.fix=1;fx++}R.push(x)}
+  if(i.yt)for(const x of R){if(!x.fix)continue;const w=x.n.trim().split(/\s+/),k=w.slice(1).join(' ');
+   if(/כניס|הדלקת/.test(x.n)&&Math.abs(x.m-md(cz))>4)x.tip='הדלקת נרות לפי החישוב היא ב־'+K.hm(cz);
+   else if(/^שקיעה/.test(x.n)&&Math.abs(x.m-md(K.zm(e).shkia))>2)x.tip='השקיעה לפי החישוב היא ב־'+K.hm(K.zm(e).shkia);
+   else if(/מוצ|מויו|צאת|יציאת/.test(x.n)&&(x.m<md(mz)-1||x.m>md(mz)+25))x.tip='צאת החג לפי החישוב הוא ב־'+K.hm(mz);
+   if(!x.tip&&/^מעריב/.test(x.n)&&k){const y=R.find(y=>!y.head&&/^מנחה/.test(y.n)&&y.n.trim().split(/\s+/).slice(1).join(' ')===k);if(y&&x.m<=y.m)x.tip='מוקדם מ״'+y.n+'״, שרשומה ב־'+y.t}
+   if(x.tip)tp++}
+  o.push({id:g.id,nm:gname(g,s,K.il),s,e,in:s-a,rows:R,fix:fx,tips:tp})}
+ for(let d=a+1;d<=a+Math.min(n,8);d++){const i=C.info(d,K.il);if(i.yt&&!C.info(d-1,K.il).yt&&!G.some(g=>g.when&&!g.once&&g.place!==''&&filled(g)&&isW(g.when,d,K.il)))o.push({id:'x'+d,nm:i.names[0]||'חג',s:d,e:d,in:d-a,rows:[],fix:0,tips:0,miss:1})}
+ return o.sort((x,y)=>x.s-y.s)};
+return{hagNext,dsp,fastNm,gname,WH,isW,win,runOf,pick,groupRows,filled,okRow,DF,Z,UP,rz,evT,forBlock,MM,nq,parseRows,daysLabel,nextBlock,sendDay,jobsOn,freeMail,mail}})();
 /* ===== שליחה ===== */
 const LIST='מתפללים';
 function fmt_(ms,f){return Utilities.formatDate(new Date(ms),CFG.tz,f)}
@@ -195,7 +209,7 @@ function link_(){if(!CFG.base)return true;const k=key_();if(!k)return false;CFG.
 function conf_(){if(!link_())throw new Error('חסר מפתח הדיוור. מעתיקים אותו מהלוח (הגדרות, מיילים, חיבור Gmail) ומדביקים בתא B1 בלשונית config.');if(CFG.feed){const f=pull_(CFG.feed);if(!f||!f.j)throw new Error('עוד אין נתונים בענן. פתחו את הלוח עם חשבון הגבאי, שנו משהו ונסו שוב.');Object.assign(CFG,JSON.parse(f.j.stringValue));live_();return}
 const sh=SpreadsheetApp.getActive().getSheetByName('config');if(!sh||sh.getLastRow()<2)return;const t=sh.getRange(2,1,sh.getLastRow()-1,1).getValues().map(r=>String(r[0]).replace(/^~/,'')).join('');if(!t)return;let o;try{o=JSON.parse(t)}catch(e){throw new Error('הגדרות הדיוור פגומות. לחצו ״עדכן את הדיוור״ בלוח.')}Object.assign(CFG,o)}
 /* הזמנים וההודעות נקראים מהלוח עצמו, כך שגם שינוי של עוזר מגיע למיילים */
-function live_(){const g=k=>{const f=pull_(CFG.board+k);return f&&f.j?JSON.parse(f.j.stringValue):null},E=g('events'),G=g('groups'),R=Object.assign({},g('rest'),g('data'));if(!E||!G)return;CFG.events=E.filter(e=>!e.dis);CFG.groups=G;['names','sel','until','cal','loc','il'].forEach(k=>{if(k in R)CFG[k]=R[k]});if(R.notes)CFG.msgs=R.notes.filter(n=>!n.off).map(n=>({t:String(n.k==='text'?n.text:'תמונה: '+(n.name||'')).slice(0,300),from:n.from||'',to:n.to||''}));CFG.cx=['candle','motz'].filter(z=>!E.some(v=>v.board==='shabbat'&&v.kind==='z'&&v.z===z&&!+v.off&&!v.dis))}
+function live_(){const g=k=>{const f=pull_(CFG.board+k);return f&&f.j?JSON.parse(f.j.stringValue):null},E=g('events'),G=g('groups'),R=Object.assign({},g('rest'),g('data'));if(!E||!G)return;CFG.events=E.filter(e=>!e.dis);CFG.groups=G;['names','sel','until','cal','loc','il','hok'].forEach(k=>{if(k in R)CFG[k]=R[k]});if(R.notes)CFG.msgs=R.notes.filter(n=>!n.off).map(n=>({t:String(n.k==='text'?n.text:'תמונה: '+(n.name||'')).slice(0,300),from:n.from||'',to:n.to||''}));CFG.cx=['candle','motz'].filter(z=>!E.some(v=>v.board==='shabbat'&&v.kind==='z'&&v.z===z&&!+v.off&&!v.dis))}
 function sel_(){if(!CFG.sel||CFG.sel==='auto')return'auto';if(CFG.until){const p=CFG.until.split('-').map(Number);if(today_()>C.g2a(p[0],p[1],p[2]))return'auto'}return CFG.sel}
 function data_(){
   if(!CFG.sheet)return{events:CFG.events,mail:[],groups:CFG.groups,sel:sel_()};
@@ -244,6 +258,18 @@ function watch_(){
   if(age>27e5&&!down){const h=fmt_(now,'HH:mm');if(h<w.from||h>w.to)return;P.setProperty('down',String(b));MailApp.sendEmail(me_(),'המסך בבית הכנסת לא מגיב',CFG.shul+'\n\nהסימן האחרון מהמסך הגיע ב-'+T+'.\nכדאי לבדוק: האם המחשב והמסך דולקים, האם יש אינטרנט, והאם הלוח פתוח בדפדפן.\nכשהמסך יחזור לפעול יישלח אליך עוד מייל.')}
   else if(down&&age<15e5){const h=fmt_(now,'HH:mm');if(h<w.from||h>w.to)return;P.deleteProperty('down');MailApp.sendEmail(me_(),'המסך בבית הכנסת חזר לפעול',CFG.shul+'\n\nהמסך שוב מחובר. הסימן האחרון: '+T+'.')}
 }
+/* שבוע לפני כל חג: השעות שיוצגו, ומה כדאי לבדוק. שוב יומיים לפני, אם הגבאי עוד לא אישר */
+function hag_(){
+  const w=CFG.watch;if(!w||w.hag===false)return;const a=today_(),now=Date.now(),h=+fmt_(now,'H');if(h<9||h>20||C.info(a,CFG.il).holy||C.info(a+1,CFG.il).holy&&h>11)return;
+  const P=PropertiesService.getScriptProperties(),sent=JSON.parse(P.getProperty('hag')||'{}'),ok=CFG.hok||{},st=x=>x.s-a<=2?2:1;
+  const L=SH.hagNext(a,CFG.groups||[],{il:CFG.il,names:CFG.names,zm:d=>C.zmanim(d,CFG.loc),at:at_,hm:t=>fmt_(t,'H:mm')},7).filter(x=>(x.fix||x.tips||x.miss)&&ok[x.id]!==x.s&&!((sent[x.id]||[])[0]===x.s&&sent[x.id][1]>=st(x)));
+  if(!L.length)return;L.forEach(x=>{sent[x.id]=[x.s,st(x)]});P.setProperty('hag',JSON.stringify(sent));
+  const E=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),D=n=>n===1?'מחר':n===2?'בעוד יומיים':'בעוד '+n+' ימים',G=x=>{const v=C.a2h(x.s),q=C.a2g(x.s);return C.gem(v.d)+' '+C.mname(v.y,v.m)+', '+q.d+'.'+q.m},N=r=>r.tip||(r.fix?'נכתב ביד':'');
+  const foot='הכול נכון? בהגדרות הלוח, ב״בדיקה לפני חג״, לוחצים ״הכול נכון״. לתיקון לוחצים שם ״לתקן את השעות״.';
+  sendTo_([me_()],{subject:'לבדוק לפני '+L.map(x=>x.nm).join(' ו')+': השעות שיוצגו',
+   text:L.map(x=>x.nm+', '+D(x.in)+' ('+G(x)+')\n'+(x.miss?'אין לחג הזה לוח זמנים משלו, ולכן יוצגו זמני השבת.':x.rows.map(r=>r.head?'\n'+r.head:'- '+r.n+' '+r.t+(N(r)?' ('+N(r)+')':'')).join('\n'))).join('\n\n')+'\n\nשעה שנכתבה ביד לא מתעדכנת לבד משנה לשנה.\n'+foot,
+   html:'<div dir="rtl" style="max-width:520px;margin:auto;font-family:Arial,sans-serif;color:#2b2f3a;font-size:16px;line-height:1.5">'+L.map(x=>'<h2 style="margin:18px 0 2px">'+E(x.nm)+'</h2><p style="margin:0 0 8px">'+D(x.in)+', '+E(G(x))+'</p>'+(x.miss?'<p>אין לחג הזה לוח זמנים משלו, ולכן יוצגו זמני השבת.</p>':'<table style="width:100%;border-collapse:collapse">'+x.rows.map(r=>r.head?'<tr><td colspan="3" style="padding:10px 6px 4px;font-weight:bold">'+E(r.head)+'</td></tr>':'<tr style="'+(r.tip?'background:#fdecea':'')+'"><td style="padding:6px;border-bottom:1px solid #ddd">'+E(r.n)+'</td><td style="padding:6px;border-bottom:1px solid #ddd;font-weight:bold">'+r.t+'</td><td style="padding:6px;border-bottom:1px solid #ddd;font-size:14px;color:'+(r.tip?'#a3201a':'#667')+'">'+E(N(r))+'</td></tr>').join('')+'</table>')).join('')+'<p style="margin-top:16px">שעה שנכתבה ביד לא מתעדכנת לבד משנה לשנה. שורה באדום לא מתאימה לחישוב של הלוח, ולכן כדאי לבדוק אותה.</p><p>'+foot+'</p></div>'});
+}
 /* מי נגע במסך: מייל אחד על כל מה שנרשם מאז הפעם הקודמת. לא בשבת ובחג, ורק בשעות שנקבעו */
 function tam_(){
   const w=CFG.watch;if(!w||w.tam===false||!CFG.evt)return;const a=today_(),now=Date.now();if(C.info(a,CFG.il).holy||C.info(a+1,CFG.il).holy&&now>at_(a,'13:00'))return;
@@ -258,7 +284,7 @@ function tam_(){
 function tick(){
   if(!link_())return;
   try{conf_()}catch(e){return fail_('conf',e)}
-  ping_();try{watch_()}catch(e){fail_('watch',e)}try{tam_()}catch(e){fail_('tam',e)}
+  ping_();try{watch_()}catch(e){fail_('watch',e)}try{tam_()}catch(e){fail_('tam',e)}try{hag_()}catch(e){fail_('hag',e)}
   const a=today_(),now=Date.now(),since=+(PropertiesService.getScriptProperties().getProperty('since')||0);
   now_(a,now);SH.jobsOn(a,CFG.jobs,CFG.il).forEach(q=>{const due=at_(a,q.t);if(now<due||now>due+108e5||due<since||due<(+q.j.t||0))return;
     try{if(q.j.what==='sum'){const P=PropertiesService.getScriptProperties(),k=a+'|sum';if(P.getProperty('sum')===k)return;sendTo_([me_()],sum_(a));P.setProperty('sum',k);return}const m=jobMail_(q.j,a);if(!m)return;sendAll_(q.j.what==='text'?a+'|'+q.j.id:a+'|times',m)}catch(e){fail_(q.j.id,e)}})
