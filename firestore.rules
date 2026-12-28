@@ -15,12 +15,16 @@ service cloud.firestore {
     // עוזר: מי שנכנס בקישור העוזר
     function helper() { return entered() && mine() == keys().get('helper', ''); }
 
+    // מוסיף רקעים ופונטים: רק להוסיף, בלי לשנות ובלי למחוק
+    function art() { return entered() && mine() == keys().get('art', ''); }
+
     // כניסה בקישור: נרשמת רק עם מפתח נכון, ואף אחד לא יכול לקרוא כניסה של אחר
     match /sess/{u} {
       allow create, update: if signed() && request.auth.uid == u && request.resource.data.keys().hasOnly(['k'])
         && request.resource.data.k is string && request.resource.data.k.size() >= 40
-        && (request.resource.data.k == keys().get('gabbai', '') || request.resource.data.k == keys().get('helper', ''));
-      allow get: if signed() && request.auth.uid == u && (owner() || helper());
+        && (request.resource.data.k == keys().get('gabbai', '') || request.resource.data.k == keys().get('helper', '')
+          || request.resource.data.k == keys().get('art', ''));
+      allow get: if signed() && request.auth.uid == u && (owner() || helper() || art());
       allow delete: if signed() && request.auth.uid == u;
     }
 
@@ -35,7 +39,20 @@ service cloud.firestore {
     // קבצים שהועלו. אי אפשר לשנות קובץ קיים
     match /files/{id} {
       allow get: if true; allow create, delete: if owner() || helper();
-      match /c/{n} { allow get: if true; allow create, delete: if owner() || helper(); }
+      allow create: if art() && request.resource.data.keys().hasOnly(['n', 's', 't']) && request.resource.data.n is int && request.resource.data.n <= 8
+        && request.resource.data.s is int && request.resource.data.t in ['image/jpeg', 'font/woff2', 'font/woff', 'font/ttf', 'font/otf'];
+      match /c/{n} {
+        allow get: if true; allow create, delete: if owner() || helper();
+        allow create: if art() && !exists(/databases/$(db)/documents/files/$(id)) && n.matches('[0-7]')
+          && request.resource.data.keys().hasOnly(['b']) && request.resource.data.b is bytes && request.resource.data.b.size() <= 720000;
+      }
+    }
+    // רשימת הרקעים והפונטים שנוספו. עולים למסך רק אם הגבאי בוחר בהם
+    match /lib/{id} {
+      allow read: if true; allow delete: if owner();
+      allow create: if (owner() || art()) && request.resource.data.keys().hasOnly(['k', 'f', 'n', 't']) && request.resource.data.k in ['bg', 'font']
+        && request.resource.data.f is string && request.resource.data.f.matches('f[a-z0-9]{20}')
+        && request.resource.data.n is string && request.resource.data.n.size() <= 40 && request.resource.data.t is int;
     }
     // מידע פרטי: רשימת המתפללים, הגדרות הדיוור, המפתחות והגיבויים
     match /priv/{id} { allow read, write: if owner(); }

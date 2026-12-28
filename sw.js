@@ -1,7 +1,7 @@
 /* שומר את הלוח לעבודה בלי אינטרנט, ומגיש את הקבצים שהועלו (/f/…) מתוך מסד הנתונים */
 importScripts('/config.js');
-const V = 'v-1798451502', FILES = 'files-1';
-const SHELL = ['/', '/1/', '/2/', '/3/', '/config.js', '/m.js', '/board.js'];
+const V = 'v-1798452622', FILES = 'files-1';
+const SHELL = ['/', '/1/', '/2/', '/3/', '/config.js', '/4/', '/m.js', '/board.js', '/art.js'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(V).then(c => Promise.allSettled(SHELL.map(u => c.add(u))))); });
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== V && k !== FILES && k !== 'a-1') await caches.delete(k); await clients.claim(); })()));
 const API = () => `https://firestore.googleapis.com/v1/projects/${self.FB.projectId}/databases/(default)/documents/files/`;
