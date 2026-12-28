@@ -71,8 +71,19 @@ function Get-Board {
     Where-Object { $_.CommandLine -like ('*' + $cfg.data + '"*') -and $_.CommandLine -notlike '*--type=*' } | Select-Object -First 1
 }
 function Open-Board {
-  $a = '--kiosk "' + $cfg.url + '" --user-data-dir="' + $cfg.data + '" --no-first-run --no-default-browser-check --disable-session-crashed-bubble --disable-pinch --autoplay-policy=no-user-gesture-required --disable-features=Translate'
+  $a = '--kiosk "' + $cfg.url + '" --user-data-dir="' + $cfg.data + '" --no-first-run --no-default-browser-check --disable-session-crashed-bubble --disable-pinch --autoplay-policy=no-user-gesture-required --disable-features=Translate,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-background-mode'
   Start-Process -FilePath $cfg.browser -ArgumentList $a
+}
+# מחכה שהחלון של הלוח יופיע, ושם אותו מעל הכול. מחזיר $false אם אחרי חצי דקה אין חלון
+function Show-Board($id) {
+  $sh = New-Object -ComObject WScript.Shell
+  for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Seconds 1
+    $q = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if (-not $q) { return $false }
+    if ($q.MainWindowHandle -ne [IntPtr]::Zero) { Start-Sleep -Seconds 1; [void]$sh.AppActivate([int]$id); return $true }
+  }
+  return $false
 }
 function Test-Code($c) {
   if (-not $cfg.hash) { return $true }
@@ -120,12 +131,15 @@ function Test-Restart {
 }
 if ($Test) { return }
 
+$bad = 0
 while ($true) {
   $p = Get-Board
   if (-not $p) {
     Open-Board
     for ($i = 0; $i -lt 40 -and -not $p; $i++) { Start-Sleep -Milliseconds 750; $p = Get-Board }
     if (-not $p) { Start-Sleep -Seconds 20; continue }
+    if (-not (Show-Board $p.ProcessId)) { $bad++; if ($bad -le 3) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 4; continue } }
+    $bad = 0
   }
   $remote = $false
   while (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue) {
@@ -173,10 +187,9 @@ $okMenu = New-Icon ([Environment]::GetFolderPath('Programs'))
 $okStart = New-Icon ([Environment]::GetFolderPath('Startup'))
 try { Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'LuachOel' -Value ('"' + $ps + '" ' + $options) -ErrorAction Stop; $okStart = $true } catch { }
 
-# שהמסך לא יכבה ושהמחשב לא ייכנס למצב שינה
-powercfg /change monitor-timeout-ac 0
-powercfg /change standby-timeout-ac 0
-powercfg /change hibernate-timeout-ac 0
+# המסך עובד 24 שעות: בלי כיבוי, בלי שינה ובלי שומר מסך
+foreach ($k in 'monitor-timeout', 'standby-timeout', 'hibernate-timeout', 'disk-timeout') { powercfg /change "$k-ac" 0; powercfg /change "$k-dc" 0 }
+try { Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'ScreenSaveActive' -Value '0' -ErrorAction Stop } catch { }
 
 function YesNo($b) { if ($b) { 'כן' } else { 'לא הצליח' } }
 Say ('ההתקנה הסתיימה.' + $nl + $nl +
