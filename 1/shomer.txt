@@ -155,9 +155,11 @@ function Relay([switch]$Now) {
   if (-not $Now -and [DateTime]::UtcNow -lt $script:nextEvt) { return }
   $script:nextEvt = [DateTime]::UtcNow.AddSeconds(10)
   try {
-    $l = @((Invoke-RestMethod -TimeoutSec 15 -Uri ($base + 'evt/' + $cfg.key + '/l?pageSize=8&orderBy=t%20desc')).documents | Where-Object { $_ } | ForEach-Object { $_.name })
-    if ($null -eq $script:seen) { $script:seen = $l }
-    elseif ($l | Where-Object { $script:seen -notcontains $_ }) { $script:owe = $true; $script:seen = @($l) + @($script:seen | Select-Object -First 40) }
+    # רק הרישום האחרון, כדי לא לבזבז את מכסת הקריאות היומית.
+    $l = @((Invoke-RestMethod -TimeoutSec 15 -Uri ($base + 'evt/' + $cfg.key + '/l?pageSize=1&orderBy=t%20desc')).documents | Where-Object { $_ })
+    $t = [long]0; if ($l.Count) { $t = [long]$l[0].fields.t.integerValue }
+    if ($null -eq $script:seen) { $script:seen = $t }
+    elseif ($t -gt $script:seen) { $script:owe = $true; $script:seen = $t }
   } catch { }
   if ($script:owe -and (Send-Push)) { $script:owe = $false }
 }
