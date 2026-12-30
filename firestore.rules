@@ -83,6 +83,20 @@ service cloud.firestore {
       allow delete: if owner();
     }
 
+    // מתפללים שביקשו התראות: כל מכשיר רק מוסיף או מוחק את עצמו. רק הגבאי רואה את הרשימה
+    match /subs/{id} {
+      allow create: if id.matches('[A-Za-z0-9_-]{43}') && request.resource.data.keys().hasOnly(['e', 't']) && request.resource.data.t is int
+        && request.resource.data.e is string && request.resource.data.e.size() < 700
+        && request.resource.data.e.matches('https://(fcm[.]googleapis[.]com|web[.]push[.]apple[.]com|[a-z0-9.-]+[.]push[.]services[.]mozilla[.]com|[a-z0-9.-]+[.]notify[.]windows[.]com)/.*');
+      allow delete: if id.matches('[A-Za-z0-9_-]{43}');
+      allow read: if owner();
+    }
+    // המחשב של המסך מאשר לכמה מכשירים נשלחה הודעה
+    match /ack/{k} {
+      allow get: if k.size() >= 32;
+      allow create, update: if k == keys().screen && request.resource.data.keys().hasOnly(['t', 'v']) && request.resource.data.t is int && request.resource.data.v is int;
+    }
+
     // הראשון שנכנס נקבע כגבאי, פעם אחת. אחר כך המסמך נעול
     match /roles/owner { allow get: if signed(); allow create: if signed() && request.resource.data.uid == request.auth.uid && request.resource.data.keys().hasOnly(['uid']); }
   }

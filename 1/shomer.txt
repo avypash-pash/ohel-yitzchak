@@ -132,6 +132,22 @@ function Send-Push {
   }
   $ok
 }
+# הודעה למתפללים שביקשו התראות. הגבאי כותב, והמחשב הזה רק שולח. בשבת ובחג לא נשלח כלום
+function Send-Cast {
+  try { $c = Get-Doc ('feed/cast' + $cfg.key + 'cast') } catch { return }
+  if (-not $c.subs -or (Test-Quiet $c) -or [Math]::Abs((Now-Ms) - $script:cmd) -gt 9e5) { return }
+  $pub = To-B64 ([byte[]](, 4 + (From-B64 $c.k.x) + (From-B64 $c.k.y))); $sig = @{}; $n = 0
+  foreach ($to in $c.subs) {
+    try {
+      $uri = [Uri]$to; $h = $uri.GetLeftPart([UriPartial]::Authority); if (-not $sig[$h]) { $sig[$h] = Sign-Token $c.k $h }
+      $q = [Net.HttpWebRequest]::Create($uri); $q.Method = 'POST'; $q.ContentLength = 0; $q.Timeout = 8000
+      $q.Headers.Add('TTL', '14400'); $q.Headers.Add('Urgency', 'high'); $q.Headers.Add('Authorization', 'vapid t=' + $sig[$h] + ', k=' + $pub)
+      $q.GetResponse().Close(); $n++
+    } catch { }
+  }
+  # אישור לגבאי: לכמה מכשירים זה יצא
+  try { [void](Invoke-RestMethod -Method Patch -TimeoutSec 15 -ContentType 'application/json' -Uri ($base + 'ack/' + $cfg.key) -Body ('{"fields":{"t":{"integerValue":"' + $script:cmd + '"},"v":{"integerValue":"' + $n + '"}}}')) } catch { }
+}
 # כל 10 שניות: האם נרשם משהו חדש (סגירה, F11, קוד שגוי). אם כן, התראה מיד
 $script:seen = $null; $script:nextEvt = [DateTime]::MinValue; $script:owe = $false
 function Relay([switch]$Now) {
@@ -179,6 +195,7 @@ while ($true) {
     switch (Read-Command) {
       'restart' { $remote = $true; Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
       'ping' { $script:pushAt = [DateTime]::MinValue; [void](Send-Push) }
+      'cast' { Send-Cast }
       'update' { if (Update-Self) { Start-Again; exit } }
     }
   }
@@ -188,6 +205,6 @@ while ($true) {
   if ($a -eq 'down') { return }
   if ($a -eq 'stay') {
     [void](New-Item -ItemType File -Force -Path $hold); Note 'stay'; Send-Notes; Relay -Now
-    while (Test-Path -LiteralPath $hold) { Start-Sleep -Seconds 1; Relay; if ((Read-Command) -eq 'restart') { Remove-Item -LiteralPath $hold -Force -ErrorAction SilentlyContinue } }
+    while (Test-Path -LiteralPath $hold) { Start-Sleep -Seconds 1; Relay; $k = Read-Command; if ($k -eq 'cast') { Send-Cast }; if ($k -eq 'restart') { Remove-Item -LiteralPath $hold -Force -ErrorAction SilentlyContinue } }
   } elseif ($script:told -lt 4) { Note 'close'; Send-Notes; Relay -Now }
 }
