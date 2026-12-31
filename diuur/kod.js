@@ -250,13 +250,16 @@ function sum_(a){
   return{subject:'לבדיקה: '+m.subject,text:'כך ייראו הזמנים. אם משהו לא נכון, אפשר עוד לתקן בלוח.\n\n'+S.map(q=>q[0]+':\n'+q[1].map(t=>'- '+t).join('\n')).join('\n\n')+'\n\n'+m.text.replace(/\n+להסרה מהרשימה[^\n]*\s*$/,''),html:'<div dir="rtl" style="max-width:520px;margin:auto;font-family:Arial,sans-serif;color:#2b2f3a;font-size:16px;line-height:1.5"><p>כך ייראו הזמנים. אם משהו לא נכון, אפשר עוד לתקן בלוח.</p>'+S.map(q=>'<p style="margin:14px 0 4px;font-weight:bold">'+x(q[0])+'</p><ul style="margin:0;padding-right:20px">'+q[1].map(t=>'<li style="white-space:pre-wrap">'+x(t)+'</li>').join('')+'</ul>').join('')+'<hr style="margin:20px 0;border:0;border-top:1px solid #ddd">'+m.html.replace(/<p[^>]*>להסרה מהרשימה[^<]*<\/p>/,'')+'</div>'}}
 /* הודעה לשליחה מיידית מתוך ״הודעה לכולם״. לא יוצאת בשבת, בחג ואחרי הדלקת נרות */
 function now_(a,now){if(C.info(a,CFG.il).holy||C.info(a+1,CFG.il).holy&&now>=C.zmanim(a,CFG.loc).candle)return;(CFG.jobs||[]).filter(j=>j.now&&!j.off&&now-j.t<108e5).forEach(j=>{try{sendAll_('now|'+j.id,SH.freeMail(j,CFG.shul))}catch(e){fail_(j.id,e)}})}
-/* בודק שהמסך בבית הכנסת שלח סימן חיים. מייל אחד כשהוא נופל, ואחד כשהוא חוזר. בשבת ובחג לא נשלח דבר */
+/* התראה לטלפונים של הגבאי, וגם למייל שהוא כתב, אם כתב */
+function tell_(t,x){if(typeof PUSH_==='function')try{PUSH_(t,x)}catch(e){}const m=String((CFG.watch||{}).ml||'').trim();if(CFG.base?/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(m):true)MailApp.sendEmail(CFG.base?m:me_(),t,CFG.shul+'\n\n'+x)}
+/* בודק שהמסך בבית הכנסת שלח סימן חיים. התראה אחת כשהוא נופל, ואחת כשהוא חוזר. בשבת ובחג לא נשלח דבר */
 function watch_(){
-  const w=CFG.watch;if(!w||!w.on)return;const a=today_(),now=Date.now();if(C.info(a,CFG.il).holy||C.info(a+1,CFG.il).holy&&now>at_(a,'13:00'))return;
+  const w=CFG.watch;if(!w||!w.on)return;const a=today_(),now=Date.now(),mz=C.info(a,CFG.il).holy&&!C.info(a+1,CFG.il).holy&&now>C.zmanim(a,CFG.loc).rt+9e5;if(C.info(a,CFG.il).holy&&!mz||C.info(a+1,CFG.il).holy&&now>at_(a,'13:00'))return;
   const b=beat_();if(!b)return;
-  const P=PropertiesService.getScriptProperties(),down=P.getProperty('down'),age=now-b,T=fmt_(b,'d.M')+' בשעה '+fmt_(b,'H:mm');
-  if(age>27e5&&!down){const h=fmt_(now,'HH:mm');if(h<w.from||h>w.to)return;P.setProperty('down',String(b));MailApp.sendEmail(me_(),'המסך בבית הכנסת לא מגיב',CFG.shul+'\n\nהסימן האחרון מהמסך הגיע ב-'+T+'.\nכדאי לבדוק: האם המחשב והמסך דולקים, האם יש אינטרנט, והאם הלוח פתוח בדפדפן.\nכשהמסך יחזור לפעול יישלח אליך עוד מייל.')}
-  else if(down&&age<15e5){const h=fmt_(now,'HH:mm');if(h<w.from||h>w.to)return;P.deleteProperty('down');MailApp.sendEmail(me_(),'המסך בבית הכנסת חזר לפעול',CFG.shul+'\n\nהמסך שוב מחובר. הסימן האחרון: '+T+'.')}
+  const P=PropertiesService.getScriptProperties(),down=P.getProperty('down'),nt=P.getProperty('night'),age=now-b,h=fmt_(now,'HH:mm'),day=h>=w.from&&h<=w.to,W=t=>(fmt_(t,'d.M')===fmt_(now,'d.M')?'היום':'ב-'+fmt_(t,'d.M'))+' בשעה '+fmt_(t,'H:mm');
+  if(age>18e5&&!down){if(!day){if(!nt)P.setProperty('night',String(b));return}P.setProperty('down',String(b));P.deleteProperty('night');tell_('המסך בבית הכנסת לא מגיב','הסימן האחרון הגיע '+W(b)+'. אולי אין חשמל או אינטרנט, או שהמחשב כבוי.')}
+  else if(down&&age<15e5){if(!day)return;P.deleteProperty('down');tell_('המסך בבית הכנסת חזר לפעול','הוא לא ענה מאז '+W(+down).replace(/^ב-/,'')+'. עכשיו הכול עובד.')}
+  else if(!down&&nt&&age<15e5){if(!day)return;P.deleteProperty('night');tell_('המסך בבית הכנסת היה כבוי, וחזר','הוא הפסיק לענות '+W(+nt)+'. עכשיו הכול עובד.')}
 }
 /* שבוע לפני כל חג: השעות שיוצגו, ומה כדאי לבדוק. שוב יומיים לפני, אם הגבאי עוד לא אישר */
 function hag_(){

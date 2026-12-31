@@ -2,6 +2,7 @@
 // המאגר ציבורי, לכן לא מדפיסים כאן שמות, כתובות או מפתחות.
 import fs from 'node:fs';
 import vm from 'node:vm';
+import crypto from 'node:crypto';
 import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
 const E = process.env, KEY = (E.MAIL_KEY || '').trim(), USER = (E.GMAIL_USER || '').trim(), PASS = (E.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''), MODE = E.MODE || 'tick';
 const BASE = E.BASE || 'https://firestore.googleapis.com/v1/projects/ohel-yitzchak/databases/(default)/documents/';
@@ -41,6 +42,31 @@ const cx = {
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => P[k] ?? null, setProperty: (k, v) => { P[k] = v; keep(); }, deleteProperty: k => { delete P[k]; keep(); } }) },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() { } }) }
 };
+// התראה מוצפנת לטלפונים של הגבאי. הכתובות והמפתחות נמצאים במסמך פרטי, ולא מודפסים כאן
+const u64 = s => Buffer.from(s, 'base64url'), hk = (ikm, salt, info, n) => Buffer.from(crypto.hkdfSync('sha256', ikm, salt, info, n));
+function seal(text, ua, auth) {
+  const e = crypto.createECDH('prime256v1'), me = e.generateKeys(), salt = crypto.randomBytes(16);
+  const ikm = hk(e.computeSecret(ua), auth, Buffer.concat([Buffer.from('WebPush: info\0'), ua, me]), 32);
+  const c = crypto.createCipheriv('aes-128-gcm', hk(ikm, salt, 'Content-Encoding: aes128gcm\0', 16), hk(ikm, salt, 'Content-Encoding: nonce\0', 12));
+  const ct = Buffer.concat([c.update(Buffer.concat([Buffer.from(text), Buffer.from([2])])), c.final(), c.getAuthTag()]), rs = Buffer.alloc(4); rs.writeUInt32BE(4096);
+  return Buffer.concat([salt, rs, Buffer.from([me.length]), me, ct]);
+}
+const OK = E.PUSH_TEST ? /^http:\/\/127\.0\.0\.1/ : /^https:\/\/(fcm\.googleapis\.com|web\.push\.apple\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)\//;
+let pushed = 0, phones = 0;
+cx.PUSH_ = (t, x) => {
+  const sk = String(cx.CFG_.beat || '').split('/').pop(); if (!/^[a-z0-9]{32,}$/i.test(sk)) return 0;
+  const r = call('fetch', { url: BASE + 'feed/push' + sk + 'push' }); if (r.code !== 200) return 0;
+  const o = JSON.parse(JSON.parse(r.text).fields.j.stringValue), now = Clock.now(); if ((o.quiet || []).some(([a, b]) => now >= a && now < b)) return 0;
+  const L = (o.subs || []).filter(e => o.kx?.[e] && OK.test(e)); phones = L.length; const key = crypto.createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: o.k.x, y: o.k.y, d: o.k.d } });
+  const pub = Buffer.concat([Buffer.from([4]), u64(o.k.x), u64(o.k.y)]).toString('base64url'), b = v => Buffer.from(JSON.stringify(v)).toString('base64url'); let n = 0;
+  for (const e of L) try {
+    const h = b({ typ: 'JWT', alg: 'ES256' }) + '.' + b({ aud: new URL(e).origin, exp: Math.floor(Date.now() / 1000) + 36000, sub: 'https://oel.cip-pc.com' });
+    const jwt = h + '.' + crypto.sign('sha256', Buffer.from(h), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+    const q = call('fetch', { url: e, method: 'POST', headers: { TTL: '43200', Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'content-type': 'application/octet-stream', Authorization: `vapid t=${jwt}, k=${pub}` }, body: seal(JSON.stringify({ t, x, i: now }), u64(o.kx[e][0]), u64(o.kx[e][1])) });
+    if (q.code >= 200 && q.code < 300) n++; else console.log('התראה לא התקבלה: ' + q.code);
+  } catch { console.log('התראה לא נשלחה'); }
+  pushed += n; return n;
+};
 vm.createContext(cx);
 vm.runInContext(fs.readFileSync(new URL('./kod.js', import.meta.url), 'utf8') + ';CFG.base=' + JSON.stringify(BASE) + ';globalThis.CFG_=CFG;globalThis.go={tick,test(){conf_();const b=next_();sendTo_([me_()],build_(b[0],b[1]))},sum(){conf_();sendTo_([me_()],sum_(today_()))}}', cx);
 // גיבוי שבועי מלא לתיבה של בית הכנסת. אותו מבנה כמו ״שמור קובץ גיבוי״, ולכן אפשר לטעון אותו בלוח
@@ -63,6 +89,7 @@ function backup() {
     attachments: [{ filename: `luach-backup-${d}.json`, content: JSON.stringify({ settings, media, people }), contentType: 'application/json' }] }); sent++;
 }
 cx.go.backup = backup;
+cx.go.push = () => { vm.runInContext("conf_();PUSH_('התראת ניסיון: מסך כבוי','כך תיראה ההתראה כשהמסך בבית הכנסת כבה. עכשיו הכול בסדר.')", cx); if (!phones) console.log('עוד אין טלפון מוכן. פותחים את ההגדרות בטלפון פעם אחת'); };
 // פעם בשבוע, ביום חול ובשעות היום
 const weekly = () => { const [a, holy, eve] = vm.runInContext('conf_();(()=>{const a=today_();return[a,C.info(a,CFG.il).holy,C.info(a+1,CFG.il).holy]})()', cx), h = +pt(Clock.now()).hour; if (holy || h < 9 || h > 21 || eve && h > 12 || a - (+P.bak || 0) < 7) return; backup(); P.bak = String(a); keep(); };
 
@@ -72,7 +99,7 @@ try {
   const e0 = P.err; cx.go[MODE](); if (P.err !== e0) { bad = 1; console.log('הייתה תקלה. הפרטים נשלחו במייל לבית הכנסת.'); }
   if (MODE === 'tick') weekly(); else vm.runInContext('ping_()', cx);
 } catch (e) { bad = 1; const t = String(e.message || e); console.log(/535|534|Invalid login|Username and Password/i.test(t) ? 'Gmail דחה את הכניסה. בודקים את GMAIL_APP_PASSWORD.' : 'תקלה: ' + t.replace(/\S+@\S+/g, '***').replaceAll(KEY, '***').slice(0, 160)); }
-console.log('נשלחו ' + sent + ' מיילים');
+console.log('נשלחו ' + sent + ' מיילים, ' + pushed + ' התראות לטלפון');
 // בריצה אוטומטית: הודעת כישלון אחת ביום, ולא כל 10 דקות
 if (bad && MODE === 'tick') { const d = new Date(Clock.now()).toISOString().slice(0, 10); if (P.fday === d) bad = 0; else try { P.fday = d; keep(); } catch { } }
 try { call('end'); } catch { }

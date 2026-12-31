@@ -1,6 +1,6 @@
 /* שומר את הלוח לעבודה בלי אינטרנט, ומגיש את הקבצים שהועלו (/f/…) מתוך מסד הנתונים */
 importScripts('/config.js');
-const V = 'v-1798715139', FILES = 'files-1';
+const V = 'v-1798716211', FILES = 'files-1';
 const SHELL = ['/', '/1/', '/2/', '/3/', '/config.js', '/4/', '/m.js', '/board.js', '/art.js'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(V).then(c => Promise.allSettled(SHELL.map(u => c.add(u))))); });
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== V && k !== FILES && k !== 'a-1' && k !== 'cfg-1') await caches.delete(k); await clients.claim(); })()));
@@ -53,5 +53,10 @@ const onPush = async () => {
   await self.registration.showNotification(ttl, { body, tag, renotify: true, requireInteraction: true, dir: 'rtl', lang: 'he', icon: '/icon-192.png', vibrate: [300, 120, 300, 120, 300] });
   for (const w of await clients.matchAll({ type: 'window' })) w.postMessage({ push: ttl });
 };
-self.addEventListener('push', e => e.waitUntil(line = line.then(onPush, onPush)));
+// הודעה שהגיעה עם נוסח: מסך שכבה, גם כשהמחשב בבית הכנסת בלי חשמל
+const onText = async d => {
+  await self.registration.showNotification(d.t, { body: d.x, tag: 'mazav' + d.i, renotify: true, requireInteraction: true, dir: 'rtl', lang: 'he', icon: '/icon-192.png', vibrate: [300, 120, 300, 120, 300] });
+  for (const w of await clients.matchAll({ type: 'window' })) w.postMessage({ push: d.t });
+};
+self.addEventListener('push', e => { let d = null; try { d = e.data?.json(); } catch { } const f = d?.t ? () => onText(d) : onPush; e.waitUntil(line = line.then(f, f)); });
 self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil((async () => { const L = await clients.matchAll({ type: 'window' }), w = L.find(c => ['/', '/2/'].includes(new URL(c.url).pathname)); if (w) try { return await w.focus(); } catch { } return clients.openWindow('/'); })()); });
