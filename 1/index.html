@@ -3565,7 +3565,7 @@ const layD=k=>{const D=DS[k],old=S.screens.flatMap(x=>x.ws),tx=(q,d)=>old.find(q
   O(Z[0]+60,b2-4,Z[1]-120,22),mk('lessons',Z[0]+26,b2+20,Z[1]-52,Y+Hh-14-b2-20,42,{name:'שיעורים',title:'',font:f,weight:500,color:ink,tf:hf,ts:43,acc:ink}),
   mk('notes',M[0]+22,Y+22,M[1]-44,mh-44,88,{name:'הודעות והזמנות',font:hf,weight:800,color:ac,lh:1.18}),mk('next',M[0]+22,Y+22,M[1]-44,mh-44,88,{name:'הזמן הבא (כשאין הודעה)',title:'',nt:true,zt:z,font:hf,weight:700,color:ac,cond:'nomsg'}),
   ...(ded?[bx('מסגרת הנצחה',M[0],dy,M[1],dh,{...fr,rad:40}),T('הנצחה',M[0]+20,dy+5,M[1]-40,dh-10,30,ded,{rl:'ded',font:hf,weight:600})]:[]),
-  bx('סרט תחתון',40,1004,1840,64,{f1:D.bn,f2:D.b2,shp:'leaf',rad:32,bd:gd,bw:2}),mk('ticker',72,1006,1776,60,41,{name:'שינויים בתפילה',font:hf,weight:600,color:'#ffffff',text:tk?.text||'',speed:60,items:tk?.items||TD.slice()})];
+  bx('סרט תחתון',40,1004,1840,64,{f1:D.bn,f2:D.b2,shp:'leaf',rad:32,bd:gd,bw:2}),mk('ticker',72,1006,1776,60,41,{name:'שינויים בתפילה',font:hf,weight:600,color:'#ffffff',text:tk?.text||'',speed:60,...(tk?.io?{io:tk.io}:{}),items:tk?.items||TD.slice()})];
  if(D.st===3){const fr={f1:D.pf,op:.55,rad:34,bd:gd,bw:2.7},rb=(n,x,y,w,h,q=20)=>bx('סרט '+n,x,y,w,h,{f1:D.bn,f2:D.b2,rad:q,bd:gd,bw:2.4}),hd={color:D.hd},on={color:D.on},Hn=(...a)=>({...H(...a),...on}),dv=x=>bx('קו זהב',x,40,4,92,{f1:'#e6cf8c',rad:2}),fl=(x,y,w,c)=>bx('עיטור',x,y,w,26,{orn:'flor',bd:c}),by=ded?885:978;
   ws=[bx('פס הכותרת',-4,-4,1928,177,{f1:'#08301d',f2:'#082c1a',rad:0}),bx('קו מתחת לכותרת',-4,171,1928,4,{f1:'#8a7338',rad:0}),dv(486),dv(1418),
   T('שם בית הכנסת',512,2,884,112,92,nm,{rl:'shul',...hd,font:hf,weight:800,lh:1.05}),...(ash?[T('ע״ש',560,98,800,38,37,ash,{...hd,font:hf,weight:500})]:[]),fl(712,137,492,'#e6cf8c'),
@@ -3579,7 +3579,7 @@ const layD=k=>{const D=DS[k],old=S.screens.flatMap(x=>x.ws),tx=(q,d)=>old.find(q
   mk('notes',604,246,711,330,110,{name:'הודעות והזמנות',font:hf,weight:800,color:ink,lh:.96}),mk('next',604,246,711,330,96,{name:'הזמן הבא (כשאין הודעה)',title:'',nt:true,zt:z,font:hf,weight:700,color:ink,cond:'nomsg'}),
   rb('חול',714,706,490,60,28),Hn('כותרת חול',730,708,458,56,46,'b:day'),L('prayers','זמני חול',748,770,422,by-776,47,{hl:false,all:true,va:'mid',spr:true}),
   ...(ded?[bx('מסגרת הנצחה',592,897,735,81,{...fr,rad:26}),T('הנצחה',608,900,703,75,32,ded,{rl:'ded',font:hf,weight:600})]:[]),
-  rb('תחתון',14,998,1890,66,33),mk('ticker',50,1001,1818,60,45,{name:'שינויים בתפילה',font:hf,weight:600,...on,text:tk?.text||'',speed:60,fix:true,items:tk?.items||TD.slice()})];if(FP[D.fp])setF(ws,FP[D.fp])}
+  rb('תחתון',14,998,1890,66,33),mk('ticker',50,1001,1818,60,45,{name:'שינויים בתפילה',font:hf,weight:600,...on,text:tk?.text||'',speed:60,fix:true,...(tk?.io?{io:tk.io}:{}),items:tk?.items||TD.slice()})];if(FP[D.fp])setF(ws,FP[D.fp])}
  else if(D.st===2){const R=[1386,506],M=[570,780],Z=[28,506],Y=184,B=990,Hh=B-Y,fr={f1:D.pf,op:.94,rad:20,bd:gd,bw:2.4},rb=(n,x,y,w,h)=>bx('סרט '+n,x,y,w,h,{f1:D.bn,f2:D.b2,rad:16,bd:gd,bw:2.2}),dh=ded?84:0,ch=206,cy=B-(ded?dh+14:0)-ch,mh=cy-14-Y,dy=B-dh,lt=Y+84,zd=Y+530,hd={color:D.hd},on={color:D.on},Hn=(...a)=>({...H(...a),...on}),dv=x=>bx('קו זהב',x,34,4,100,{f1:gd,rad:2,op:.85});
   ws=[bx('פס הכותרת',0,0,1920,166,{f1:D.bn,f2:D.b2,rad:0}),bx('קו מתחת לכותרת',0,163,1920,5,{f1:gd,rad:0}),dv(546),dv(1370),
   T('שם בית הכנסת',560,4,800,94,80,nm,{rl:'shul',...hd,font:hf,weight:800,lh:1.1}),...(ash?[T('ע״ש',570,96,780,36,30,ash,{...hd,font:hf,weight:500})]:[]),O(730,133,460,26),
@@ -3593,7 +3593,7 @@ const layD=k=>{const D=DS[k],old=S.screens.flatMap(x=>x.ws),tx=(q,d)=>old.find(q
   mk('notes',M[0]+22,Y+74,M[1]-44,mh-74-112,86,{name:'הודעות והזמנות',font:hf,weight:800,color:ink,lh:1.14}),mk('next',M[0]+22,Y+74,M[1]-44,mh-74-112,86,{name:'הזמן הבא (כשאין הודעה)',title:'',nt:true,zt:z,font:hf,weight:700,color:ink,cond:'nomsg'}),
   rb('חול',M[0]+150,cy+10,M[1]-300,56),Hn('כותרת חול',M[0]+160,cy+12,M[1]-320,52,40,'b:day'),L('prayers','זמני חול',M[0]+150,cy+72,M[1]-300,ch-82,46,{hl:false,all:true,va:'mid',spr:true}),
   ...(ded?[bx('מסגרת הנצחה',M[0],dy,M[1],dh,fr),T('הנצחה',M[0]+20,dy+5,M[1]-40,dh-10,30,ded,{rl:'ded',font:hf,weight:600})]:[]),
-  bx('סרט תחתון',28,1004,1864,62,{f1:D.bn,f2:D.b2,rad:31,bd:gd,bw:2.2}),mk('ticker',62,1006,1796,58,41,{name:'שינויים בתפילה',font:hf,weight:600,...on,text:tk?.text||'',speed:60,items:tk?.items||TD.slice()})];if(FP[D.fp])setF(ws,FP[D.fp])}
+  bx('סרט תחתון',28,1004,1864,62,{f1:D.bn,f2:D.b2,rad:31,bd:gd,bw:2.2}),mk('ticker',62,1006,1796,58,41,{name:'שינויים בתפילה',font:hf,weight:600,...on,text:tk?.text||'',speed:60,...(tk?.io?{io:tk.io}:{}),items:tk?.items||TD.slice()})];if(FP[D.fp])setF(ws,FP[D.fp])}
  else if(D.st){const R=[1366,506],M=[590,740],Z=[48,506],Y=182,Hh=802,fr={f1:'#fffefb',op:.72,shp:'arc',arch:112,bd:gd,bw:1.6,in_:9},fs={f1:'#fffefb',op:.72,rad:16,bd:gd,bw:1.6},ch=206,dh=ded?88:0,mh=Hh-ch-16-(ded?dh+16:0),cy=Y+mh+16,cw=M[1],x2=M[0],zd=722,dy=cy+ch+16,W5={weight:500},lt=Y+134,lh_=Hh-160,lf=(x,y,w,h)=>bx('עיטור',x,y,w,h,{orn:'leaf',bd:D.bn}),h_=(n,x,y,w,h,z_,sr)=>({...H(n,x,y,w,h,z_,sr),color:ink,weight:500});
   ws=[T('שם בית הכנסת',500,14,920,98,84,nm,{rl:'shul',font:hf,weight:500,lh:1.1}),...(ash?[T('ע״ש',560,108,800,36,28,ash,{font:hf,weight:400})]:[]),lf(780,146,360,24),
   mk('parasha',1392,24,412,80,60,{name:'פרשה',color:ac,font:hf,weight:500}),mk('hdate',1392,106,412,42,33,{name:'תאריך עברי',color:ink,font:hf,weight:400}),
@@ -3605,7 +3605,7 @@ const layD=k=>{const D=DS[k],old=S.screens.flatMap(x=>x.ws),tx=(q,d)=>old.find(q
   h_('כותרת חול',x2+150,cy+10,cw-300,50,40,'b:day'),lf(x2+cw/2-110,cy+60,220,18),L('prayers','זמני חול',x2+130,cy+82,cw-260,ch-92,44,{...W5,hl:false,all:true,va:'mid',spr:true}),
   lf(Z[0]+133,zd+10,Z[1]-266,20),mk('lessons',Z[0]+30,zd+36,Z[1]-60,Y+Hh-22-zd-36,40,{name:'שיעורים',title:'',font:f,weight:400,color:ink,tf:hf,ts:42,acc:ink}),
   ...(ded?[bx('מסגרת הנצחה',M[0],dy,M[1],dh,fs),T('הנצחה',M[0]+20,dy+5,M[1]-40,dh-10,29,ded,{rl:'ded',font:hf,weight:400})]:[]),
-  bx('סרט תחתון',12,1004,1896,62,{f1:'#fffefb',op:.9,rad:31,bd:gd,bw:1.6}),mk('ticker',44,1006,1832,58,40,{name:'שינויים בתפילה',font:hf,weight:500,color:ink,text:tk?.text||'',speed:60,items:tk?.items||TD.slice()})];for(const w of ws)if(w.t!=='box')w.lt=true}
+  bx('סרט תחתון',12,1004,1896,62,{f1:'#fffefb',op:.9,rad:31,bd:gd,bw:1.6}),mk('ticker',44,1006,1832,58,40,{name:'שינויים בתפילה',font:hf,weight:500,color:ink,text:tk?.text||'',speed:60,...(tk?.io?{io:tk.io}:{}),items:tk?.items||TD.slice()})];for(const w of ws)if(w.t!=='box')w.lt=true}
  if(!D.fp&&(FP[S.fp]||[])[4])setF(ws,FP[S.fp]);
  {const o=S.screens[0]?.ws||[],k0=o.find(w=>w.t==='clock'),k=k0?.cs,p0=DS[S.theme]||{},mp=x=>{const f=Object.keys(p0).find(f=>/^(fg|ac|bn|b2|gd)$/.test(f)&&p0[f]===x);return f&&D[f]||x};if(!S.screens[0]?.gd1||o.some(w=>w.t==='gdate'))gdAdd(ws);if(D.st===3)for(const w of ws)if(w.t==='gdate')Object.assign(w,{x:1440,y:123,w:450,h:44,size:35});if(k)ckSet(ws,k);if(k0)for(const w of ws)if(w.t==='clock'){if(k0.c0){w.c0=w.color;w.color=mp(k0.color)}if(k0.c2)w.c2=mp(k0.c2)}}
  if(lg)ws.push(mk('logo',880,2,160,40,40,{name:'לוגו',img:lg.img,color:ac}));
