@@ -8,7 +8,7 @@ on:
         description: 'מה לעשות'
         type: choice
         default: test
-        options: [test, sum, backup, push, tick]
+        options: [test, sum, backup, push, shab, tick]
 concurrency: { group: diuur, cancel-in-progress: false }
 permissions: { contents: read, actions: write }
 jobs:

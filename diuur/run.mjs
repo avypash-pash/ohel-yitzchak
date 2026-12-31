@@ -89,6 +89,7 @@ function backup() {
     attachments: [{ filename: `luach-backup-${d}.json`, content: JSON.stringify({ settings, media, people }), contentType: 'application/json' }] }); sent++;
 }
 cx.go.backup = backup;
+cx.go.shab = () => { if (!vm.runInContext("conf_();own_()", cx)) return console.log('עוד לא נכתב מייל אישי בהגדרות'); vm.runInContext("{let b=SH.nextBlock(today_(),CFG.il);sendTo_([own_()],shabMail_(b[0],b[1]))}", cx); };
 cx.go.push = () => { vm.runInContext("conf_();PUSH_('התראת ניסיון: מסך כבוי','כך תיראה ההתראה כשהמסך בבית הכנסת כבה. עכשיו הכול בסדר.')", cx); if (!phones) console.log('עוד אין טלפון מוכן. פותחים את ההגדרות בטלפון פעם אחת'); };
 // פעם בשבוע, ביום חול ובשעות היום
 const weekly = () => { const [a, holy, eve] = vm.runInContext('conf_();(()=>{const a=today_();return[a,C.info(a,CFG.il).holy,C.info(a+1,CFG.il).holy]})()', cx), h = +pt(Clock.now()).hour; if (holy || h < 9 || h > 21 || eve && h > 12 || a - (+P.bak || 0) < 7) return; backup(); P.bak = String(a); keep(); };
