@@ -294,6 +294,13 @@ function hag_(){
    text:L.map(x=>x.nm+', '+D(x.in)+' ('+G(x)+')\n'+(x.miss?'אין לחג הזה לוח זמנים משלו, ולכן יוצגו זמני השבת.':x.rows.map(r=>r.head?'\n'+r.head:'- '+r.n+' '+r.t+(N(r)?' ('+N(r)+')':'')).join('\n'))).join('\n\n')+'\n\nשעה שנכתבה ביד לא מתעדכנת לבד משנה לשנה.\n'+foot,
    html:'<div dir="rtl" style="max-width:520px;margin:auto;font-family:Arial,sans-serif;color:#2b2f3a;font-size:16px;line-height:1.5">'+L.map(x=>'<h2 style="margin:18px 0 2px">'+E(x.nm)+'</h2><p style="margin:0 0 8px">'+D(x.in)+', '+E(G(x))+'</p>'+(x.miss?'<p>אין לחג הזה לוח זמנים משלו, ולכן יוצגו זמני השבת.</p>':'<table style="width:100%;border-collapse:collapse">'+x.rows.map(r=>r.head?'<tr><td colspan="3" style="padding:10px 6px 4px;font-weight:bold">'+E(r.head)+'</td></tr>':'<tr style="'+(r.tip?'background:#fdecea':'')+'"><td style="padding:6px;border-bottom:1px solid #ddd">'+E(r.n)+'</td><td style="padding:6px;border-bottom:1px solid #ddd;font-weight:bold">'+r.t+'</td><td style="padding:6px;border-bottom:1px solid #ddd;font-size:14px;color:'+(r.tip?'#a3201a':'#667')+'">'+E(N(r))+'</td></tr>').join('')+'</table>')).join('')+'<p style="margin-top:16px">שעה שנכתבה ביד לא מתעדכנת לבד משנה לשנה. שורה באדום לא מתאימה לחישוב של הלוח, ולכן כדאי לבדוק אותה.</p><p>'+foot+'</p></div>'});
 }
+/* המחשב של המסך מדווח כל חצי שעה אם הוא מגיע לפיקוד העורף. מתריעים אחרי שני דיווחים רעים ברצף */
+function orf_(){
+  if(!CFG.oref||!CFG.beat)return;const w=CFG.watch||{},a=today_(),now=Date.now(),h=fmt_(now,'HH:mm');if(C.info(a,CFG.il).holy||C.info(a+1,CFG.il).holy&&now>at_(a,'13:00')||h<(w.from||'06:00')||h>(w.to||'22:00'))return;
+  const f=pull_(CFG.beat.replace('/beat/','/ack/'));if(!f||!f.v)return;const v=+f.v.integerValue,t=+f.t.integerValue,P=PropertiesService.getScriptProperties(),bad=P.getProperty('orf'),one=P.getProperty('orf1');if(v>=0||now-t>54e5)return;
+  if(v===-1){if(one)P.deleteProperty('orf1');if(bad){P.deleteProperty('orf');tell_('ההתרעות של פיקוד העורף חזרו לעבוד','המסך בבית הכנסת שוב מחובר.')}return}
+  if(bad)return;if(!one)return P.setProperty('orf1',String(t));if(+one!==t){P.deleteProperty('orf1');P.setProperty('orf','1');tell_('המסך לא מחובר לפיקוד העורף','בינתיים לא יופיעו התרעות במסך של בית הכנסת. בהגדרות, ב״התרעות פיקוד העורף״, אפשר לבדוק את החיבור.')}
+}
 /* בדיקה לפני שבת: ביום חמישי, ולפני חג יומיים לפני. למייל האישי של הגבאי בלבד */
 function own_(){const m=String((CFG.watch||{}).ml||'').trim();return/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(m)?m:''}
 function shabMail_(s,e){
@@ -327,7 +334,7 @@ function tam_(){
 function tick(){
   if(!link_())return;
   try{conf_()}catch(e){return fail_('conf',e)}
-  ping_();try{watch_()}catch(e){fail_('watch',e)}try{tam_()}catch(e){fail_('tam',e)}try{hag_()}catch(e){fail_('hag',e)}try{shab_()}catch(e){fail_('shab',e)}
+  ping_();try{watch_()}catch(e){fail_('watch',e)}try{tam_()}catch(e){fail_('tam',e)}try{hag_()}catch(e){fail_('hag',e)}try{shab_()}catch(e){fail_('shab',e)}try{orf_()}catch(e){fail_('orf',e)}
   const a=today_(),now=Date.now(),since=+(PropertiesService.getScriptProperties().getProperty('since')||0);
   now_(a,now);SH.jobsOn(a,CFG.jobs,CFG.il).forEach(q=>{const due=at_(a,q.t);if(now<due||now>due+108e5||due<since||due<(+q.j.t||0))return;
     try{if(q.j.what==='sum'){const P=PropertiesService.getScriptProperties(),k=a+'|sum';if(P.getProperty('sum')===k)return;sendTo_([me_()],sum_(a));P.setProperty('sum',k);return}const m=jobMail_(q.j,a);if(!m)return;sendAll_(q.j.what==='text'?a+'|'+q.j.id:a+'|times',m)}catch(e){fail_(q.j.id,e)}})

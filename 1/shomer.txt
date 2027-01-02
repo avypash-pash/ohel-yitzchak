@@ -1,8 +1,145 @@
 # שומר על הלוח: פותח אותו, ואם סגרו אותו פותח שוב ומדווח לגבאי
-param([switch]$Test)
+param([switch]$Test, [switch]$Oref, [int]$Up)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $dir = $PSScriptRoot
 $cfg = Get-Content -LiteralPath (Join-Path $dir 'cfg.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+# ---- חלון ההתרעות של פיקוד העורף. רץ בנפרד, ונסגר לבד כשהשומר נסגר ----
+if ($Oref) {
+  $ErrorActionPreference = 'SilentlyContinue'
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $one = New-Object System.Threading.Mutex($false, 'LuachOelOref')
+  try { if (-not $one.WaitOne(9000)) { return } } catch { }
+  $oCfg = Join-Path $dir 'oref.json'; $oTest = Join-Path $dir 'oref.test'; $oSt = Join-Path $dir 'oref.st'
+  $src = 'https://www.oref.org.il/warningMessages/alert/alerts.json'
+  function Ms { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+  # מה פיקוד העורף מפרסם ברגע זה. קובץ ריק פירושו שאין התרעה
+  function Read-Alert {
+    $r = @{ ok = $false; a = $null }
+    try {
+      $q = [Net.HttpWebRequest]::Create($src); $q.Timeout = 4000; $q.ReadWriteTimeout = 4000; $q.Referer = 'https://www.oref.org.il/'; $q.UserAgent = 'Mozilla/5.0'
+      $q.Headers.Add('X-Requested-With', 'XMLHttpRequest'); $q.Headers.Add('Cache-Control', 'no-cache'); $q.AutomaticDecompression = 'GZip, Deflate'
+      $p = $q.GetResponse(); $m = New-Object IO.MemoryStream; $p.GetResponseStream().CopyTo($m); $p.Close(); $b = $m.ToArray()
+      $t = if ($b.Length -ge 2 -and $b[0] -eq 255 -and $b[1] -eq 254) { [Text.Encoding]::Unicode.GetString($b) } else { [Text.Encoding]::UTF8.GetString($b) }
+      $t = $t.Replace([string][char]0xFEFF, '').Replace([string][char]0, '').Trim()
+      if (-not $t) { $r.ok = $true; return $r }
+      if ($t[0] -ne '{' -and $t[0] -ne '[') { return $r }
+      $o = $t | ConvertFrom-Json -ErrorAction Stop; $r.ok = $true
+      if ($o.data) { $r.a = $o }
+    } catch { }
+    $r
+  }
+  function Plain($x) { ("$x" -replace '[\u05f3\u2019''`]', "'" -replace '[\u05f4\u201d"]', '"' -replace '\s+', ' ').Trim() }
+  function Is-Here($a, $city) {
+    $l = @($a.data | ForEach-Object { "$_" -split ',' } | ForEach-Object { Plain $_ })
+    # גם אזור בתוך העיר, כמו ״בני ברק - מערב״
+    foreach ($c in @($city) + 'כל הארץ', 'ברחבי הארץ') { $c = Plain $c; if ($c) { foreach ($x in $l) { if ($x -eq $c -or $x.StartsWith("$c - ")) { return $true } } } }
+    $false
+  }
+  function Get-Kind($a) {
+    $c = 0; [void][int]::TryParse("$($a.cat)", [ref]$c); $t = "$($a.title) $($a.desc)"
+    if ($c -eq 13 -or $t -match 'האירוע הסתיים|הסתיים האירוע|ניתן לצאת') { return 'end' }
+    if ($c -eq 14 -or $t -match 'בדקות הקרובות|הנחיה מקדימה|צפויות להתקבל') { return 'pre' }
+    if ($c -eq 10) { return 'info' }
+    'red'
+  }
+  # השעות שהגבאי קבע. מחזיר האם לפעול עכשיו, והאם עם צליל
+  function Get-Hours($k) {
+    $r = @{ on = $false; snd = $false }; if (-not $k.on) { return $r }
+    $n = Ms; foreach ($w in $k.q) { if ($n -ge [long]$w[0] -and $n -lt [long]$w[1]) { return $r } }
+    try { $d = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Israel Standard Time') } catch { $d = Get-Date }
+    $h = $d.Hour * 60 + $d.Minute; $w1 = [int]$d.DayOfWeek; $w0 = ($w1 + 6) % 7
+    foreach ($w in $k.win) {
+      $f = [int]$w.f; $t = [int]$w.t; $days = @($w.d | ForEach-Object { [int]$_ })
+      $in = if ($f -le $t) { $days -contains $w1 -and $h -ge $f -and $h -le $t } else { ($days -contains $w1 -and $h -ge $f) -or ($days -contains $w0 -and $h -le $t) }
+      if ($in) { $r.on = $true; if ($w.s) { $r.snd = $true } }
+    }
+    $r
+  }
+  # צליל שנוצר כאן. הוא שונה בכוונה מהאזעקה עצמה
+  function New-Sound($notes, $vol) {
+    $rate = 8000; $pcm = New-Object System.Collections.Generic.List[byte]
+    foreach ($n in $notes) {
+      $c = [int]($rate * $n[1]); $k = 2 * [Math]::PI * $n[0] / $rate; $amp = 32000 * $vol / 100
+      for ($i = 0; $i -lt $c; $i++) { $e = [Math]::Min([double]1, [double]([Math]::Min($i, $c - $i) / 80)); $v = [int16]($(if ($n[0]) { [Math]::Sin($k * $i) * $amp * $e } else { 0 })); $pcm.AddRange([BitConverter]::GetBytes($v)) }
+    }
+    $u = [Text.Encoding]::ASCII; $m = New-Object IO.MemoryStream; $w = New-Object IO.BinaryWriter($m)
+    $w.Write($u.GetBytes('RIFF')); $w.Write([int](36 + $pcm.Count)); $w.Write($u.GetBytes('WAVEfmt ')); $w.Write([int]16); $w.Write([int16]1); $w.Write([int16]1)
+    $w.Write([int]$rate); $w.Write([int]($rate * 2)); $w.Write([int16]2); $w.Write([int16]16); $w.Write($u.GetBytes('data')); $w.Write([int]$pcm.Count); $w.Write($pcm.ToArray()); $w.Flush()
+    , $m.ToArray()
+  }
+  $script:play = $null; $script:hush = 0; $script:snds = @{}
+  function Start-Sound($kind, $vol, $secs) {
+    Stop-Sound; if ($vol -le 0) { return }
+    $key = "$kind$vol"
+    if (-not $script:snds[$key]) { $script:snds[$key] = New-Sound $(if ($kind -eq 'red') { @(880, 0.35), @(620, 0.35), @(880, 0.35), @(620, 0.35), @(0, 0.3) } elseif ($kind -eq 'end') { @(523, 0.35), @(659, 0.35), @(784, 0.6) } else { @(740, 0.3), @(0, 0.15), @(740, 0.3), @(0, 0.9) }) $vol }
+    $script:play = New-Object System.Media.SoundPlayer((New-Object IO.MemoryStream(, [byte[]]$script:snds[$key])))
+    if ($secs) { $script:play.PlayLooping(); $script:hush = (Ms) + $secs * 1000 } else { $script:play.Play(); $script:hush = 0 }
+  }
+  function Stop-Sound { if ($script:play) { $script:play.Stop(); $script:play = $null }; $script:hush = 0 }
+  # מסך מלא, על כל המסכים המחוברים
+  $script:forms = @(); $script:shut = $false
+  function Hide-Alert { $script:own = $true; foreach ($f in $script:forms) { if (-not $f.IsDisposed) { $f.Close(); $f.Dispose() } }; $script:forms = @(); $script:own = $false; Stop-Sound }
+  function Show-Alert($kind, $tag, $title, $city, $desc) {
+    Hide-Alert; $script:shut = $false
+    $back = switch ($kind) { 'red' { @(190, 0, 28) } 'end' { @(20, 105, 56) } default { @(186, 78, 0) } }
+    $bg = [Drawing.Color]::FromArgb($back[0], $back[1], $back[2])
+    foreach ($s in [Windows.Forms.Screen]::AllScreens) {
+      $b = $s.Bounds; $W = $b.Width; $H = $b.Height
+      $f = New-Object Windows.Forms.Form
+      $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.ShowInTaskbar = $false; $f.TopMost = $true; $f.BackColor = $bg; $f.Bounds = $b; $f.Text = 'פיקוד העורף'
+      $rows = @(@($tag, 0.04, 0.12, 0.085, $true), @($title, 0.19, 0.33, 0.17, $true), @($city, 0.53, 0.13, 0.1, $true), @($desc, 0.68, 0.18, 0.07, $false), @('המידע מאתר פיקוד העורף. המסך הוא תוספת בלבד, ולא מחליף את האזעקה ואת האפליקציה.', 0.91, 0.07, 0.026, $false))
+      foreach ($x in $rows) {
+        if (-not $x[0]) { continue }
+        $len = [Math]::Max(1, "$($x[0])".Length); $room = $x[2] * $H; $px = $x[3] * $H
+        # מקטינים עד שהשורות נכנסות לגובה
+        while ($px -gt 14 -and [Math]::Ceiling($len * $px * 0.56 / ($W * 0.9)) * $px * 1.4 -gt $room) { $px *= 0.94 }
+        $l = New-Object Windows.Forms.Label
+        $l.AutoSize = $false; $l.UseMnemonic = $false; $l.RightToLeft = 'Yes'; $l.TextAlign = 'MiddleCenter'; $l.Text = "$($x[0])"; $l.ForeColor = [Drawing.Color]::White; $l.BackColor = $bg
+        $l.Font = New-Object Drawing.Font('Segoe UI', [single]$px, $(if ($x[4]) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular }), [Drawing.GraphicsUnit]::Pixel)
+        $l.SetBounds([int]($W * 0.03), [int]($x[1] * $H), [int]($W * 0.94), [int]$room)
+        if ($x[1] -eq 0.04) { $l.BackColor = [Drawing.Color]::White; $l.ForeColor = $bg }
+        $f.Controls.Add($l)
+      }
+      $f.Add_FormClosed({ if (-not $script:own) { $script:shut = $true } })
+      $f.Show(); $script:forms += $f
+    }
+  }
+  function Wait-Ms($ms) { $e = (Ms) + $ms; while ((Ms) -lt $e) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 } }
+
+  $k = $null; $stamp = ''; $cur = $null; $ok = 0; $said = 0; $next = 0; $gone = ''
+  while ($true) {
+    if ($Up -and -not (Get-Process -Id $Up)) { break }
+    $i = Get-Item -LiteralPath $oCfg
+    if ("$($i.LastWriteTimeUtc.Ticks)" -ne $stamp) { $stamp = "$($i.LastWriteTimeUtc.Ticks)"; try { $k = [IO.File]::ReadAllText($oCfg) | ConvertFrom-Json } catch { }; $next = 0; $said = 0 }
+    $hr = Get-Hours $k; $n = Ms; $vol = [int]$k.vol
+    if (Test-Path -LiteralPath $oTest) {
+      $how = [IO.File]::ReadAllText($oTest); Remove-Item -LiteralPath $oTest -Force
+      if (-not $cur) { $cur = @{ kind = 'test'; until = $n + 15000; id = '' }; Show-Alert 'red' 'ניסיון בלבד' 'אין התרעה עכשיו' ('כך תיראה התרעה ב' + (@($k.city) -join ', ')) 'הלוח חוזר לבד בעוד כמה שניות'; if ($how -eq 's') { Start-Sound 'red' $vol 5 } }
+    }
+    if ($n -ge $next) {
+      $r = Read-Alert; $n = Ms; $next = $n + $(if ($hr.on -or $cur) { if ($r.ok) { 2000 } else { 5000 } } else { 60000 }); if ($r.ok) { $ok = $n }
+      if ($n - $said -gt 20000) { $said = $n; [IO.File]::WriteAllText($oSt, "$ok $n") }
+      $a = $r.a
+      if ($a -and (Is-Here $a $k.city)) {
+        $kind = Get-Kind $a; $id = "$($a.id)|$($a.title)"; $real = $cur -and $cur.kind -ne 'test'
+        if ($kind -eq 'end') {
+          if ($real -and $cur.kind -ne 'end') { $cur = @{ kind = 'end'; until = $n + 45000; id = $id }; Show-Alert 'end' '' "$($a.title)" (@($k.city) -join ', ') "$($a.desc)"; if ($hr.snd) { Start-Sound 'end' $vol 0 } }
+        } elseif ($real -and $cur.id -eq $id) { $cur.until = $n + $cur.keep }
+        elseif (($hr.on -or $real) -and $id -ne $gone -and -not ($real -and $cur.kind -eq 'red' -and $kind -ne 'red')) {
+          $keep = if ($kind -eq 'red') { 900000 } else { 1200000 }; $cur = @{ kind = $kind; until = $n + $keep; id = $id; keep = $keep }
+          $drill = if ("$($a.title)" -match 'תרגיל' -or [int]("0$($a.cat)" -replace '\D', '') -gt 100) { 'תרגיל' } else { '' }
+          Show-Alert $kind $drill "$($a.title)" (@($k.city) -join ', ') "$($a.desc)"
+          if ($hr.snd) { if ($kind -eq 'red') { Start-Sound 'red' $vol 30 } else { Start-Sound 'pre' $vol 6 } }
+        }
+      }
+    }
+    if ($script:shut -and $cur) { $gone = $cur.id; $cur = $null; Hide-Alert }
+    if ($cur -and (Ms) -ge $cur.until) { $cur = $null; Hide-Alert }
+    if ($script:hush -and (Ms) -ge $script:hush) { Stop-Sound }
+    Wait-Ms 400
+  }
+  Hide-Alert; return
+}
 $hold = Join-Path $dir 'sagur'
 # לחיצה על האייקון תמיד פותחת את הלוח, גם אם השאירו אותו סגור
 Remove-Item -LiteralPath $hold -Force -ErrorAction SilentlyContinue
@@ -76,9 +213,41 @@ $base = 'https://firestore.googleapis.com/v1/projects/ohel-yitzchak/databases/(d
 function Get-Doc($path) { (Invoke-RestMethod -TimeoutSec 15 -Uri ($base + $path)).fields.j.stringValue | ConvertFrom-Json }
 function Now-Ms { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
+# ---- התרעות פיקוד העורף: מביא את ההגדרות, ודואג שחלון ההתרעות רץ ----
+$script:orefOn = $null; $script:orefNext = [DateTime]::MinValue; $script:orefKeep = [DateTime]::MinValue; $script:orefSay = [DateTime]::UtcNow.AddMinutes(3); $script:orefKid = $null; $script:orefAsk = 0; $script:orefAskAt = [DateTime]::MinValue
+function Say-Oref($t) {
+  if (-not $cfg.key) { return }
+  $v = -3; $n = Now-Ms
+  try { $p = [IO.File]::ReadAllText((Join-Path $dir 'oref.st')) -split ' '; if ($n - [long]$p[0] -lt 18e4) { $v = -1 } elseif ($n - [long]$p[1] -lt 18e4) { $v = -2 } } catch { }
+  try { [void](Invoke-RestMethod -Method Patch -TimeoutSec 15 -ContentType 'application/json' -Uri ($base + 'ack/' + $cfg.key) -Body ('{"fields":{"t":{"integerValue":"' + $t + '"},"v":{"integerValue":"' + $v + '"}}}')) } catch { }
+}
+function Sync-Oref([switch]$Now) {
+  $u = [DateTime]::UtcNow; $file = Join-Path $dir 'oref.json'
+  if ($Now -or $u -ge $script:orefNext) {
+    $script:orefNext = $u.AddMinutes(30)
+    try { $j = (Invoke-RestMethod -TimeoutSec 15 -Uri ($base + 'board/oref')).fields.j.stringValue; $script:orefOn = [bool]($j | ConvertFrom-Json).on; [IO.File]::WriteAllText($file, $j) }
+    catch {
+      if ([int]$_.Exception.Response.StatusCode -eq 404) { $script:orefOn = $false }
+      else { $script:orefNext = $u.AddMinutes(2); if ($null -eq $script:orefOn) { try { $script:orefOn = [bool]([IO.File]::ReadAllText($file) | ConvertFrom-Json).on } catch { } } }
+    }
+  }
+  $want = $script:orefOn -or $u -lt $script:orefKeep; $live = $script:orefKid -and -not $script:orefKid.HasExited
+  if ($want -and -not $live) { $script:orefKid = Start-Process -PassThru -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $dir 'shomer.ps1') + '" -Oref -Up ' + $PID) }
+  elseif ($live -and -not $want) { $script:orefKid.Kill(); $script:orefKid = $null }
+  if ($script:orefAsk -and $u -ge $script:orefAskAt) { Say-Oref $script:orefAsk; $script:orefAsk = 0; $script:orefSay = $u.AddMinutes(30) }
+  elseif ($script:orefOn -and $u -ge $script:orefSay) { $script:orefSay = $u.AddMinutes(30); Say-Oref (Now-Ms) }
+}
+function Ask-Oref($test) {
+  $script:orefKeep = [DateTime]::UtcNow.AddMinutes(3)
+  if ($test) { [IO.File]::WriteAllText((Join-Path $dir 'oref.test'), $script:hash) }
+  Sync-Oref -Now
+  $script:orefAsk = $script:cmd; $script:orefAskAt = [DateTime]::UtcNow.AddSeconds(12)
+}
+
 # בקשות מהגבאי: restart, update או ping. בודקים כל 20 שניות
 $script:cmd = $null; $script:nextCmd = [DateTime]::MinValue; $script:hash = ''
 function Read-Command {
+  try { Sync-Oref } catch { }
   if ([DateTime]::UtcNow -lt $script:nextCmd) { return '' }
   $script:nextCmd = [DateTime]::UtcNow.AddSeconds(20)
   try { $c = Get-Doc 'board/cmd' }
@@ -87,6 +256,7 @@ function Read-Command {
   if ($null -eq $script:cmd) { $script:cmd = $t; return '' }
   if ($t -le $script:cmd) { return '' }
   $script:cmd = $t; $script:hash = "$($c.h)"
+  if ("$($c.do)" -in 'oref', 'oreft') { try { Ask-Oref ("$($c.do)" -eq 'oreft') } catch { }; return '' }
   return "$($c.do)"
 }
 
